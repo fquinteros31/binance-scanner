@@ -37,6 +37,7 @@ import { unusualScore } from './utils/ranking';
 import { useRetainedRows } from './hooks/useRetainedRows';
 import { useMarketScanner } from './hooks/useMarketScanner';
 import { marketClient } from './services/market';
+import { chileDate } from './historical/time';
 import { formatCountdown } from './services/marketError';
 import { matchingLows } from './utils/analysis';
 import { intradayMetrics, metricFields, metricLabels, signalForCoin, triggeredMetrics } from './utils/scanner';
@@ -76,7 +77,7 @@ export default function App() {
   const [largeCandlesActive,setLargeCandlesActive]=useState(false);
   const reportsActive=reportsPageActive||largeCandlesActive;
   const [marketsActive,setMarketsActive]=useState(true);
-  const [rangeSelection,setRangeSelection]=useState<RangeSelection>(()=>{const d=new Date(),date=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;return {date,start:'09:30',end:'16:00',revision:0};});
+  const [rangeSelection,setRangeSelection]=useState<RangeSelection>(()=>({version:2,date:chileDate(Date.now()),start:'09:30',end:'16:00',revision:0}));
   const [watchSymbols,setWatchSymbols]=useState<string[]>(()=>{try{const v=JSON.parse(localStorage.getItem('scanner_watch_symbols')??'null');return Array.isArray(v)?v.filter(s=>typeof s==='string'&&/^[A-Z0-9]+USDT$/.test(s)):['BTCUSDT','ETHUSDT','SOLUSDT'];}catch{return ['BTCUSDT','ETHUSDT','SOLUSDT'];}});
   useEffect(()=>{try{localStorage.setItem('scanner_watch_symbols',JSON.stringify(watchSymbols));}catch{}},[watchSymbols]);
   const [bstocksActive, setBstocksActive] = useState(false);
@@ -593,7 +594,7 @@ export default function App() {
       {notice && market.now - notice.at < 20_000 && <div role="status" className={`p-3 rounded-xl border text-sm ${notice.movement ? 'border-sky-500/40 bg-sky-500/10 text-sky-200' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'}`}>{notice.message} <span className="text-xs">Detectada a las {new Date(notice.at).toLocaleTimeString('es-CL')}.</span></div>}
       {activeModule === 'pumps' && <RiseBasesPanel coins={market.coins} search={filter.searchQuery} minVolume={riseBaseMinVolume} onMinVolumeChange={setRiseBaseMinVolume} loading={market.loading || market.progress.done < market.progress.total} onSelect={coin => setSelected(coin.symbol)} />}
 <LowColumns selected={lowColumns} onChange={setLowColumns} />
-<CustomRangeControl value={rangeSelection} onChange={setRangeSelection} status={customRange.status}/>
+<CustomRangeControl value={rangeSelection} onChange={setRangeSelection} status={customRange.status} failed={customRange.counts.failed} onRetry={customRange.retryFailed}/>
       <div className="min-w-0 space-y-4" onPointerEnter={e => { if (e.pointerType === 'mouse') setPointerInside(true); }} onPointerLeave={() => setPointerInside(false)} onPointerCancel={e => { setPointerInside(false); if (e.pointerType !== 'mouse') setTouchUntil(0); }} onPointerDown={e => { if (e.pointerType !== 'mouse') setTouchUntil(Date.now() + 2000); }} onPointerUp={e => { if (e.pointerType !== 'mouse') setTouchUntil(Date.now() + 1500); }} onFocusCapture={e => { if (e.target.matches(':focus-visible')) setKeyboardInside(true); }} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setKeyboardInside(false); }}>
 {market.loading ? <div className="p-12 text-center text-slate-400">Conectando con Binance Spot...</div> : <section aria-label="Tabla principal"><ScannerTable rangePeriod={rangePeriod} rowAlerts={rowAlerts} lowColumns={lowColumns} onTogglePin={togglePin} showMetrics={showMetrics} coins={displayed} module={activeModule} metrics={visibleMetrics} timeframes={bottom.timeframes} shownBottomTimeframes={columns.bottoms} maxDistance={bottom.distance} now={market.now} onSelect={c => setSelected(c.symbol)} sortBy={sort.sortBy} sortOrder={sort.sortOrder} onSort={onSort} cards={view === 'cards'} /></section>}
 {!market.loading&&unusualVisible.length>0&&<section aria-label="Inusuales fuera del filtro" className="mt-6 space-y-3"><h2 className="text-lg font-semibold text-violet-300">Inusuales fuera del filtro · {unusualVisible.length}</h2><p className="text-xs text-slate-400">Subidas y caídas inusuales que no cumplen el filtro principal. Esta tabla tiene su propio orden. Si una moneda cumple el filtro o la marcas con estrella, aparece en la tabla principal.</p><ScannerTable unusualTable rangePeriod={rangePeriod} rowAlerts={rowAlerts} lowColumns={lowColumns} onTogglePin={togglePin} showMetrics={showMetrics} coins={unusualVisible} module={activeModule} metrics={visibleMetrics} timeframes={bottom.timeframes} shownBottomTimeframes={columns.bottoms} maxDistance={bottom.distance} now={market.now} onSelect={c=>setSelected(c.symbol)} sortBy={unusualSort.sortBy} sortOrder={unusualSort.sortOrder} onSort={onUnusualSort} cards={false}/></section>}

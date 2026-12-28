@@ -211,10 +211,10 @@ export class MarketService {
     return candles;
   }
 
-  async candlesRange(symbol:string,interval:string,start:number,end:number,signal?:AbortSignal):Promise<Candle[]> {
+  async candlesRange(symbol:string,interval:string,start:number,end:number,signal?:AbortSignal,force=false):Promise<Candle[]> {
     const size=interval==='1m'?60000:300000,limit=Math.min(1000,Math.ceil((end-start)/size)+2);
     const path=`/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&startTime=${Math.floor(start)}&endTime=${Math.floor(end)}&limit=${limit}`;
-    return parseCandles(await this.cached(path,60_000,signal), intervalSizes[interval]);
+    return parseCandles(await this.cached(path,60_000,signal,undefined,force), intervalSizes[interval]);
   }
 
   async scan(symbols: string[], module: ScannerModule, signal?: AbortSignal, includeLong = false, tickerIndex?: ReadonlyMap<string, BinanceTicker>) {

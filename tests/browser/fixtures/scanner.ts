@@ -23,6 +23,7 @@ export type ScannerFixtureOptions = {
   pairCount?: number;
   catalog?: CatalogEntry[];
   rateLimit?: { endpoint?: string; responses: Array<{ status: 418 | 429; retryAfter?: number }> };
+  customKlines?: (url: URL, bars: Array<Array<string | number>>) => Array<Array<string | number>>;
 };
 
 export async function observeAudio(page: Page) {
@@ -210,7 +211,7 @@ export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
         delayed = true;
         await new Promise<void>(resolve => { releaseDelayed = resolve; });
       }
-      const bars = parsed.bars;
+      let bars = parsed.bars;
       const symbol = url.searchParams.get('symbol') ?? '', interval = url.searchParams.get('interval') ?? '';
       if (options.riseBase && ['AAAUSDT', 'BBBUSDT'].includes(symbol) && interval === '1m') {
         for (const bar of bars) { bar[2] = String(Number(bar[1]) + 0.25); bar[3] = String(Number(bar[1]) - 0.2); }
@@ -232,6 +233,7 @@ export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
           bar[10] = i === 2 ? '975' : '650';
         }
       }
+      if (options.customKlines) bars = options.customKlines(url, bars);
       return fulfill(bars).catch(() => {});
     }
     unexpectedRequests.push(url.href);
