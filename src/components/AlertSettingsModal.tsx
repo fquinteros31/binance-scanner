@@ -12,7 +12,8 @@ import {
   Vibrate,
   Shield,
 } from 'lucide-react';
-import { SoundConfig, NotificationConfig, SoundTone } from '../types';
+import { SoundConfig, NotificationConfig, SoundTone, ScannerModule } from '../types';
+import { ALARM_PROPERTY, alarmEnabled } from '../utils/alarmSettings';
 import { playAlertSound } from '../utils/audio';
 import { requestNotificationPermission, sendPushNotification } from '../utils/notifications';
 
@@ -103,27 +104,25 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
                 <Volume2 className="w-4 h-4 text-amber-400" />
                 <h4 className="text-sm font-bold text-white">Alarmas Sonoras Automáticas</h4>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setSoundConfig((p) => ({ ...p, dipAlarmEnabled: p.dipAlarmEnabled === false ? true : false }))}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold font-mono transition cursor-pointer ${
-                    soundConfig.dipAlarmEnabled !== false
-                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                      : 'bg-slate-900 text-slate-500 border border-slate-800'
-                  }`}
-                >
-                  {soundConfig.dipAlarmEnabled !== false ? '🚨 CAÍDAS ON' : 'CAÍDAS OFF'}
-                </button>
-                <button
-                  onClick={() => setSoundConfig((p) => ({ ...p, pumpAlarmEnabled: p.pumpAlarmEnabled === false ? true : false }))}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold font-mono transition cursor-pointer ${
-                    soundConfig.pumpAlarmEnabled !== false
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                      : 'bg-slate-900 text-slate-500 border border-slate-800'
-                  }`}
-                >
-                  {soundConfig.pumpAlarmEnabled !== false ? '🚀 SUBIDAS ON' : 'SUBIDAS OFF'}
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {([
+                  ['dips', 'CAÍDAS', 'bg-rose-500/20 text-rose-300 border-rose-500/40'],
+                  ['pumps', 'SUBIDAS', 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'],
+                  ['bottoms', 'MÍNIMOS', 'bg-sky-500/20 text-sky-300 border-sky-500/40'],
+                  ['opportunities', 'OPORTUNIDADES', 'bg-violet-500/20 text-violet-300 border-violet-500/40'],
+                  ['pace', 'RITMOS', 'bg-orange-500/20 text-orange-300 border-orange-500/40'],
+                ] as [ScannerModule, string, string][]).map(([module, label, activeClass]) => {
+                  const on = alarmEnabled(soundConfig, module);
+                  return <button
+                    key={module}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setSoundConfig((p) => ({ ...p, [ALARM_PROPERTY[module]]: !alarmEnabled(p, module) }))}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold font-mono transition cursor-pointer border ${on ? activeClass : 'bg-slate-900 text-slate-500 border-slate-800'}`}
+                  >
+                    {on ? `${label} ON` : `${label} OFF`}
+                  </button>;
+                })}
               </div>
             </div>
 

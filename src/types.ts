@@ -285,6 +285,7 @@ export interface SoundConfig {
   pumpAlarmEnabled: boolean;
   bottomAlarmEnabled: boolean;
   opportunityAlarmEnabled?: boolean;
+  paceAlarmEnabled?: boolean;
   volume: number; // 0.0 to 1.0
   tone: SoundTone;
   pumpTone?: SoundTone;

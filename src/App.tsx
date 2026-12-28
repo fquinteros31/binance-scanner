@@ -20,6 +20,7 @@ import { matchesMomentum, type MomentumFilter } from './utils/momentum';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig, SoundTone } from './types';
 import { deliveryFor, type AlertDelivery, type AlertEvent } from './utils/alertPolicy';
+import { ALARM_PROPERTY, alarmEnabled, migrateSavedAlarm } from './utils/alarmSettings';
 import { opportunityDefaults, opportunityReasons, type OpportunityConfig } from './utils/opportunities';
 import { entryPlan } from './utils/entry';
 import { UnusualAlerts } from './utils/unusualAlerts';
@@ -93,7 +94,12 @@ export default function App() {
     const saved = read('binance_scanner_opportunities', opportunityDefaults);
     return { ...saved, momentum: false, minScore: Number.isFinite(saved.minScore) ? Math.min(100, Math.max(0, saved.minScore)) : 70, metrics: Array.isArray(saved.metrics) && saved.metrics.some(m => intradayMetrics.includes(m)) ? saved.metrics.filter(m => intradayMetrics.includes(m)) : opportunityDefaults.metrics };
   });
-  const [sound, setSound] = useState<SoundConfig>(() => read('binance_scanner_sound', { enabled: true, dipAlarmEnabled: true, pumpAlarmEnabled: true, bottomAlarmEnabled: true, opportunityAlarmEnabled: true, volume: 0.5, tone: 'siren', pumpTone: 'chime', bottomTone: 'sonar', repeatIntervalSec: 0, muteAll: false }));
+  const [sound, setSound] = useState<SoundConfig>(() => {
+    const merged = read('binance_scanner_sound', { enabled: true, dipAlarmEnabled: true, pumpAlarmEnabled: true, bottomAlarmEnabled: true, opportunityAlarmEnabled: true, paceAlarmEnabled: true, volume: 0.5, tone: 'siren' as const, pumpTone: 'chime' as const, bottomTone: 'sonar' as const, repeatIntervalSec: 0, muteAll: false });
+    let raw: Partial<SoundConfig> = {};
+    try { raw = JSON.parse(localStorage.getItem('binance_scanner_sound') || '{}') ?? {}; } catch { /* preferencias antiguas corruptas usan valores por defecto */ }
+    return { ...merged, ...migrateSavedAlarm(raw) };
+  });
   const [notifications, setNotifications] = useState<NotificationConfig>(() => read('binance_scanner_notifications', { browserPushEnabled: false, vibrateMobile: false, notifyOnNewDip: true, notifyOnRebound: false, minDropForPush: -10 }));
   const [history, setHistory] = useState<AlertTrigger[]>(() => { try { const saved = JSON.parse(localStorage.getItem('binance_scanner_history') || '[]'); return Array.isArray(saved) ? saved.slice(0, 100) : []; } catch { return []; } });
   const [columns, setColumns] = useState<ColumnSettings>(() => {
@@ -243,8 +249,8 @@ export default function App() {
   const unusualDisplayed=useTableLayout(unusualSorted,unusualRetentionMarket,`${activeModule}:unusual:${unusualSort.sortBy}:${unusualSort.sortOrder}:${filter.searchQuery}:${filter.minVolumeUSDT}`,market.now,rowsHeld,unusualSort.sortBy!=='tableEnteredAt');
   const retainedCount = retainedRows.filter(c => c.isRetainedInTable).length;
 
-  const alarms = { dips: sound.dipAlarmEnabled, pumps: sound.pumpAlarmEnabled, bottoms: sound.bottomAlarmEnabled, opportunities: sound.opportunityAlarmEnabled ?? true,pace:sound.opportunityAlarmEnabled??true };
-  const toggleAlarm = (m: ScannerModule) => {if(alarms[m])stopAlertSounds();setSound(s => ({ ...s, [m === 'opportunities'||m==='pace' ? 'opportunityAlarmEnabled' : m === 'dips' ? 'dipAlarmEnabled' : m === 'pumps' ? 'pumpAlarmEnabled' : 'bottomAlarmEnabled']: !alarms[m] }));};
+  const alarms = { dips: alarmEnabled(sound, 'dips'), pumps: alarmEnabled(sound, 'pumps'), bottoms: alarmEnabled(sound, 'bottoms'), opportunities: alarmEnabled(sound, 'opportunities'), pace: alarmEnabled(sound, 'pace') };
+  const toggleAlarm = (m: ScannerModule) => { if (alarms[m]) stopAlertSounds(); setSound(s => ({ ...s, [ALARM_PROPERTY[m]]: !alarms[m] })); };
   const confirmationTracker = useRef(new ConfirmationAlerts());
   const unusualTracker = useRef(new UnusualAlerts());
   const movementTracker = useRef(new MovementAlerts());
