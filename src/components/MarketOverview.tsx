@@ -1,24 +1,21 @@
-import { useEffect,useState } from 'react';
+import { useEffect,useMemo,useState } from 'react';
 import type { ProcessedCoin } from '../types';
 import { marketClient } from '../services/market';
+import { useMarketQuotes } from '../hooks/useMarketQuotes';
 import { fetchCatalog,initialCatalog } from '../bstocks/catalog';
 import { usSession } from '../bstocks/session';
 import { basketMood,btcMood,type Mood } from '../utils/marketMood';
+import { FRESHNESS_MS,isQuoteFresh } from '../utils/freshness';
 const pct=(n:number)=>`${n>=0?'+':''}${n.toFixed(2)}%`;
 const color=(m?:Mood)=>m==='Al alza'?'text-emerald-300':m==='En baja'?'text-rose-300':'text-slate-300';
 export function MarketOverview(){
   const [now,setNow]=useState(Date.now);
-  const [coins,setCoins]=useState<Pick<ProcessedCoin,'symbol'|'priceUpdatedAt'|'quoteVolume24h'|'priceChangePercent'>[]>([]);
+  // El resumen consume el almacén compartido de cotizaciones (sin su propio sondeo).
+  const { tickers } = useMarketQuotes();
+  const coins = useMemo(() => [...tickers.values()].map(t => ({
+    symbol: t.symbol, priceUpdatedAt: Number(t.closeTime), quoteVolume24h: Number(t.quoteVolume), priceChangePercent: Number(t.priceChangePercent),
+  })), [tickers]);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[]);
-  useEffect(()=>{
-    const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
-    const run=async()=>{try{
-      const tickers=await marketClient.tickers(controller.signal);
-      if(!controller.signal.aborted)setCoins(tickers.map(t=>({symbol:t.symbol,priceUpdatedAt:Number(t.closeTime),quoteVolume24h:Number(t.quoteVolume),priceChangePercent:Number(t.priceChangePercent)})));
-    }catch{/* Keep the last dated snapshot and show when it becomes stale. */}
-    finally{if(!controller.signal.aborted)timer=setTimeout(run,10000);}};
-    void run();return()=>{controller.abort();clearTimeout(timer);};
-  },[]);
   const [catalog,setCatalog]=useState(initialCatalog);
   const [btc,setBtc]=useState<ReturnType<typeof btcMood>>();
   const [stocks,setStocks]=useState<ReturnType<typeof basketMood>>();
@@ -32,7 +29,7 @@ export function MarketOverview(){
   useEffect(()=>{
     const symbols=new Set(catalog.assets.filter(a=>!a.conflict).map(a=>a.symbol));
     const available=coins.filter(c=>symbols.has(c.symbol));
-    const fresh=available.filter(c=>c.priceUpdatedAt&&now-c.priceUpdatedAt<=30000&&c.priceUpdatedAt<=now+1000&&c.quoteVolume24h>0&&Number.isFinite(c.priceChangePercent));
+    const fresh=available.filter(c=>isQuoteFresh(c.priceUpdatedAt,now,FRESHNESS_MS.quoteAcrossModules)&&c.quoteVolume24h>0&&Number.isFinite(c.priceChangePercent));
     const reading=basketMood(fresh.map(c=>c.priceChangePercent),available.length,Math.min(...fresh.map(c=>c.priceUpdatedAt!)));
     if(reading)setStocks(reading);
   },[coins,catalog,now]);

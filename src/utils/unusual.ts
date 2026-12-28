@@ -1,6 +1,7 @@
 import type { ProcessedCoin } from '../types';
 import type { Candle } from './analysis';
 import { dropContext, type DropContext } from './dropContext';
+import { FRESHNESS_MS, isQuoteFresh } from './freshness';
 
 export const unusualPeriods = ['5m', '15m', '30m', '1h', '2h', '4h'] as const;
 export type UnusualPeriod = typeof unusualPeriods[number] | '1m';
@@ -35,9 +36,9 @@ export function unusualBaseline(candles: Candle[], now: number, profile: Unusual
 }
 
 export function readUnusual(coin: ProcessedCoin, baseline: UnusualBaseline | undefined, now: number, samples?: Array<[number, number]>): UnusualReading {
-  if (!coin.analysisUpdatedAt || now - coin.analysisUpdatedAt > 180_000 || !coin.priceUpdatedAt || now - coin.priceUpdatedAt > 30_000 || coin.analysisError) return { windows: [], events: [], reason: 'Datos pendientes o desactualizados' };
+  if (!coin.analysisUpdatedAt || now - coin.analysisUpdatedAt > FRESHNESS_MS.scannerAnalysis || !isQuoteFresh(coin.priceUpdatedAt, now, FRESHNESS_MS.quoteAcrossModules) || coin.analysisError) return { windows: [], events: [], reason: 'Datos pendientes o desactualizados' };
   const windows: UnusualWindow[] = [];
-  if(coin.pace?.closedMinute && coin.pace.net!==undefined && coin.pace.updatedAt && now-coin.pace.updatedAt<=120000){
+  if(coin.pace?.closedMinute && coin.pace.net!==undefined && coin.pace.updatedAt && now-coin.pace.updatedAt<=FRESHNESS_MS.closedMinutePace){
     const change=coin.pace.net,threshold=2;
     windows.push({period:'1m',change,ratio:Math.abs(change)/threshold,direction:change>=0?'up':'down',unusual:Math.abs(change)>=threshold,threshold,typical:0,samples:1});
   }

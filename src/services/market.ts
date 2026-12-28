@@ -6,7 +6,8 @@ import { CandleCache, intervalSizes } from './candleCache';
 import { cryptoOnlyModule,knownBStockSymbols } from '../utils/scannerUniverse';
 import { closedMinutePace } from '../utils/pace';
 import { parseCandles, rollingBase, historicalLows, evaluateSignal, type Candle } from '../utils/analysis';
-import type { ScannerModule } from '../types';
+import type { BinanceTicker, ScannerModule } from '../types';
+import { isCompleteTicker } from './marketQuote';
 import { isExchangeAsset } from '../utils/assets';
 import { unusualBaseline } from '../utils/unusual';
 import { scanRiseBases } from '../utils/riseBases';
@@ -47,10 +48,10 @@ export class MarketService {
     finally { this.metrics.response(bytes,Math.max(0,this.clock()-started));release(); }
   }
 
-  async cached(path: string, ttl: number, signal?: AbortSignal, priority:RequestPriority = path.startsWith('/ticker/')||path==='/exchangeInfo'?'live':'normal'): Promise<any> {
+  async cached(path: string, ttl: number, signal?: AbortSignal, priority:RequestPriority = path.startsWith('/ticker/')||path==='/exchangeInfo'?'live':'normal', force=false): Promise<any> {
     signal?.throwIfAborted();
     const entry = this.cache.get(path);
-    if (entry && this.clock() - entry.at < ttl) {this.metrics.cacheHits++;return entry.data;}
+    if (!force && entry && this.clock() - entry.at < ttl) {this.metrics.cacheHits++;return entry.data;}
     this.scheduler.promote(path,priority);
     return this.pending.run(path, async sharedSignal => {
       const data = await this.request(path, sharedSignal, priority);
@@ -61,8 +62,8 @@ export class MarketService {
     }, signal);
   }
 
-  async symbols(signal?: AbortSignal): Promise<Set<string>> {
-    const info = await this.cached('/exchangeInfo', 15 * 60_000, signal);
+  async symbols(signal?: AbortSignal, force=false): Promise<Set<string>> {
+    const info = await this.cached('/exchangeInfo', 15 * 60_000, signal, 'live', force);
     if (!Array.isArray(info.symbols)) throw new Error('No se pudo verificar Binance Spot');
     if (this.symbolSnapshot?.info === info) return this.symbolSnapshot.symbols;
     const symbols = new Set<string>(info.symbols.filter((s: any) => s.status === 'TRADING' && s.isSpotTradingAllowed === true && s.quoteAsset === 'USDT' && !isExchangeAsset(s.baseAsset ?? s.symbol.slice(0, -4))).map((s: any) => s.symbol));
@@ -70,11 +71,12 @@ export class MarketService {
     return symbols;
   }
 
-  async tickers(signal?: AbortSignal) {
-    const symbols = await this.symbols(signal);
-    const raw = await this.cached('/ticker/24hr', 10_000, signal);
+  async tickers(signal?: AbortSignal, force=false) {
+    const symbols = await this.symbols(signal, force);
+    const raw = await this.cached('/ticker/24hr', 10_000, signal, 'live', force);
     if (!Array.isArray(raw)) throw new Error('Respuesta de mercado inválida');
-    return raw.filter(t => symbols.has(t.symbol) && ['lastPrice', 'highPrice', 'lowPrice', 'priceChangePercent', 'quoteVolume', 'volume', 'closeTime'].every(key => t[key] !== undefined && t[key] !== null && Number.isFinite(Number(t[key]))) && +t.lastPrice > 0 && +t.lowPrice > 0 && +t.highPrice >= +t.lastPrice && +t.lowPrice <= +t.lastPrice && +t.quoteVolume > 0 && +t.volume > 0 && +t.closeTime <= this.clock() + 60_000).map(t => ({ ...t, isSpot: true }));
+    const now = this.clock();
+    return raw.filter(t => symbols.has(t?.symbol) && isCompleteTicker(t, now)).map(t => ({ ...t, isSpot: true }));
   }
 
   releaseHistoryData(symbol?:string,interval?:string){
@@ -134,12 +136,12 @@ export class MarketService {
     return parseCandles(await this.cached(path,60_000,signal));
   }
 
-  async scan(symbols: string[], module: ScannerModule, signal?: AbortSignal, includeLong = false) {
+  async scan(symbols: string[], module: ScannerModule, signal?: AbortSignal, includeLong = false, tickerIndex?: ReadonlyMap<string, BinanceTicker>) {
     const allowed = await this.symbols(signal);
     const stocks=cryptoOnlyModule(module)?knownBStockSymbols():new Set<string>();
     const requested = [...new Set(symbols)].filter(s => allowed.has(s)&&!stocks.has(s)).slice(0, 8);
-    const tickers = await this.tickers(signal);
-    const bySymbol = new Map(tickers.map(t => [t.symbol, t]));
+    // Un índice verificado de cotizaciones evita descargar todos los tickers en cada lote.
+    const bySymbol: ReadonlyMap<string, BinanceTicker> = tickerIndex ?? new Map((await this.tickers(signal)).map(t => [t.symbol, t as BinanceTicker]));
     const results = [];
     // Two workers prevent a large scan from filling the upstream request queue.
     let cursor = 0;

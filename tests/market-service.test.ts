@@ -123,3 +123,40 @@ test('live analysis reuses closed candles previously loaded for a historical ran
   assert.equal(bars.length,4);assert.equal(paths.length,2);
   assert.equal(new URLSearchParams(paths[1]).get('startTime'),String(10*hour));
 });
+
+test('B03: scan reutiliza un índice verificado de tickers y no vuelve a descargar /ticker/24hr', async () => {
+  const urls: string[] = [], now = 1_800_000_000_000;
+  const restTicker = { symbol: 'AAAUSDT', lastPrice: '100', openPrice: '100', highPrice: '101', lowPrice: '99', priceChange: '0', priceChangePercent: '0', quoteVolume: '1000', volume: '10', closeTime: now, count: 10 };
+  const service = new MarketService((async (url: string) => {
+    urls.push(url);
+    if (url.includes('/exchangeInfo')) return new Response(JSON.stringify({ symbols: [{ symbol: 'AAAUSDT', baseAsset: 'AAA', quoteAsset: 'USDT', status: 'TRADING', isSpotTradingAllowed: true }] }));
+    if (url.includes('/ticker/24hr')) return new Response(JSON.stringify([restTicker]));
+    const parsed = new URL(url), interval = parsed.searchParams.get('interval');
+    const size = interval === '1m' ? 60_000 : interval === '1h' ? 3_600_000 : 300_000;
+    const start = Number(parsed.searchParams.get('startTime')), end = Number(parsed.searchParams.get('endTime'));
+    const bars = []; for (let at = start; at <= end && bars.length < 1000; at += size) bars.push([at, '100', '101', '99', '100', '10', at + size - 1, '1000', 1, '5', '500', '0']);
+    return new Response(JSON.stringify(bars));
+  }) as typeof fetch, () => now);
+  const index = new Map([['AAAUSDT', { ...restTicker, openTime: 0, weightedAvgPrice: '0', prevClosePrice: '0', lastQty: '0', bidPrice: '0', bidQty: '0', askPrice: '0', askQty: '0', openPrice: '100', firstId: 0, lastId: 0 } as any]]);
+  const result = await service.scan(['AAAUSDT'], 'dips', undefined, false, index);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].symbol, 'AAAUSDT');
+  assert.equal(result[0].error, undefined);
+  assert.equal(urls.some(url => url.includes('/ticker/24hr')), false, 'con índice no pide tickers');
+  assert.ok(urls.some(url => url.includes('/klines')));
+  // Sin índice conserva el camino original.
+  urls.length = 0;
+  const legacy = await service.scan(['AAAUSDT'], 'dips');
+  assert.equal(legacy.length, 1);
+  assert.equal(legacy[0].error, undefined);
+  assert.equal(urls.filter(url => url.includes('/ticker/24hr')).length, 1);
+});
+
+test('B03: cached con force renueva la instantánea sin romper la deduplicación en curso', async () => {
+  let calls = 0;
+  const service = new MarketService((async () => { calls++; return new Response(JSON.stringify({ call: calls })); }) as typeof fetch);
+  assert.equal((await service.cached('/force-test', 100_000)).call, 1);
+  assert.equal((await service.cached('/force-test', 100_000)).call, 1);
+  assert.equal((await service.cached('/force-test', 100_000, undefined, undefined, true)).call, 2);
+  assert.equal(calls, 2);
+});

@@ -1,5 +1,5 @@
 import { marketClient } from './market';
-import { parseMiniTicker, type MiniTickerQuote } from './marketQuote';
+import { isMinimalQuote, parseMiniTicker, type MiniTickerQuote } from './marketQuote';
 
 export type MarketQuote = { symbol: string; lastPrice: string; closeTime: number; [key: string]: any };
 type Listener = (items: MarketQuote[], live: boolean) => void;
@@ -72,7 +72,7 @@ export class MarketFeed {
   private accept(items: MarketQuote[]): MarketQuote[] {
     const accepted: MarketQuote[] = [], now = this.now();
     for (const item of items) {
-      if (!item?.symbol || !Number.isFinite(+item.lastPrice) || +item.lastPrice <= 0 || !Number.isFinite(+item.closeTime) || +item.closeTime > now + 60_000) continue;
+      if (!isMinimalQuote(item, now)) continue;
       const old = this.quotes.get(item.symbol);
       if (old && old.closeTime > +item.closeTime) continue;
       const next = { ...old, ...item, closeTime: +item.closeTime };

@@ -1,3 +1,5 @@
+import { FRESHNESS_MS } from './freshness';
+
 export type PriceSample = [number, number];
 export type Pace = { buyerRatio?: number; relativeVolume?: number; quoteVolume?: number; trendNet?: number; efficiency?: number; closedMinute?: boolean; label: string; range?: number; net?: number; direction?: 'up' | 'down' | 'sideways'; updatedAt?: number; seconds?: number; reason: string };
 
@@ -10,7 +12,7 @@ export function appendPrice(samples: PriceSample[], at: number, price: number, n
 // Compare equal 60-second windows, not tick counts or summed tick returns.
 export function measurePace(samples: PriceSample[], now: number): Pace {
   const last = samples.at(-1);
-  if (!last || now - last[0] > 15_000) return { label: 'Sin datos', reason: 'Faltan precios de los últimos 15 s' };
+  if (!last || now - last[0] > FRESHNESS_MS.observedMovement) return { label: 'Sin datos', reason: 'Faltan precios de los últimos 15 s' };
   const target = now - 60_000;
   let index = samples.length - 1;
   while (index >= 0 && samples[index][0] > target) index--;
@@ -27,7 +29,7 @@ export function measurePace(samples: PriceSample[], now: number): Pace {
 
 export function closedMinutePace(candles: import('./analysis').Candle[], now: number): Pace | undefined {
   const closed=candles.filter(k=>k.closeTime<now),k=closed.at(-1);
-  if(!k || now-k.closeTime>120000 || k.closeTime-k.time!==59999 || !(k.low>0)) return;
+  if(!k || now-k.closeTime>FRESHNESS_MS.closedMinutePace || k.closeTime-k.time!==59999 || !(k.low>0)) return;
   const range=(k.high/k.low-1)*100, net=(k.close/k.open-1)*100;
   const ref=candles.filter(c=>c.closeTime<k.time).slice(-20);
   const continuous=ref.length===20&&ref.at(-1)!.time===k.time-60000&&ref.every((c,i)=>!i||c.time-ref[i-1].time===60000);

@@ -1,4 +1,5 @@
 import type { Pace } from './pace';
+import { FRESHNESS_MS } from './freshness';
 
 type Candidate = { armed: boolean; since?: number; firstPriceTime?: number };
 export class MovementAlerts {
@@ -14,7 +15,7 @@ export class MovementAlerts {
     for (const { symbol, pace } of rows) {
       const state = this.candidates.get(symbol) ?? { armed: true };
       this.candidates.set(symbol, state);
-      if (!pace || !Number.isFinite(pace.range) || !pace.updatedAt || pace.updatedAt > now || now - pace.updatedAt > 15_000) { state.since = undefined; continue; }
+      if (!pace || !Number.isFinite(pace.range) || !pace.updatedAt || pace.updatedAt > now || now - pace.updatedAt > FRESHNESS_MS.observedMovement) { state.since = undefined; continue; }
       // Hysteresis avoids a new alarm when the range oscillates around 0.5%.
       if (pace.range! < 0.35) state.armed = true;
       if (pace.range! + 1e-10 < 0.5) { state.since = undefined; continue; }

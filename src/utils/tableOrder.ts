@@ -4,13 +4,14 @@ import type { ProcessedCoin, BottomTimeframe } from '../types';
 import type { EntryPlan, DecisionState } from './entry';
 import { displaySignalFor } from './displayMemory';
 import { targetDistance, targetGroup, type PriceTargets } from './priceTargets';
+import { FRESHNESS_MS } from './freshness';
 
 export type PaceFilter = 'all' | 'slow' | 'moderate' | 'fast' | 'veryFast' | 'missing';
 export type DirectionFilter = 'all' | 'up' | 'down' | 'sideways';
 export type StateFilter = 'all' | DecisionState;
 export function paceCategory(c: ProcessedCoin, now: number): Exclude<PaceFilter, 'all'> {
   const p = c.pace;
-  if (!Number.isFinite(p?.range) || !Number.isFinite(p?.net) || !p?.updatedAt || (now - p.updatedAt > (p.closedMinute ? 120000 : 15000) && !c.displayMemory?.pending.includes('Ritmo y neto'))) return 'missing';
+  if (!Number.isFinite(p?.range) || !Number.isFinite(p?.net) || !p?.updatedAt || (now - p.updatedAt > (p.closedMinute ? FRESHNESS_MS.closedMinutePace : FRESHNESS_MS.observedMovement) && !c.displayMemory?.pending.includes('Ritmo y neto'))) return 'missing';
   return p.range! + 1e-10 < 0.1 ? 'slow' : p.range! + 1e-10 < 0.5 ? 'moderate' : p.range! + 1e-10 < 1.5 ? 'fast' : 'veryFast';
 }
 export function matchesTableFilters(c: ProcessedCoin, plan: EntryPlan, pace: PaceFilter, direction: DirectionFilter, state: StateFilter, now: number) {

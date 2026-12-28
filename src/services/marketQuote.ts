@@ -1,6 +1,37 @@
+import type { BinanceTicker } from '../types';
+
 // Contrato del flujo público !miniTicker@arr de Binance. El evento no trae P, p ni n:
 // el cambio de 24 h se deriva de la apertura y el último precio, y el conteo REST se conserva.
 export const MAX_QUOTE_FUTURE_SKEW_MS = 60_000;
+
+export type MinimalQuote = { symbol: string; lastPrice: string | number; closeTime: number; [key: string]: unknown };
+
+// Tiempo aceptable compartido por el feed en vivo y el validador de tickers REST.
+export function quoteTimeAcceptable(closeTime: unknown, now: number): boolean {
+  const time = typeof closeTime === 'number' ? closeTime : Number(closeTime);
+  return Number.isFinite(time) && time <= now + MAX_QUOTE_FUTURE_SKEW_MS;
+}
+
+// Cotización mínima válida para consultar un precio (no apta por sí sola para análisis técnico).
+export function isMinimalQuote(item: unknown, now: number): item is MinimalQuote {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const quote = item as Record<string, unknown>;
+  const symbol = typeof quote.symbol === 'string' ? quote.symbol.trim() : '';
+  const price = finiteNumber(quote.lastPrice);
+  return !!symbol && price !== undefined && price > 0 && quoteTimeAcceptable(quote.closeTime, now);
+}
+
+// Ticker completo y verificado para análisis: mismos campos e invariantes que exige MarketService.tickers.
+export function isCompleteTicker(item: unknown, now: number): item is BinanceTicker {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const ticker = item as Record<string, unknown>;
+  if (typeof ticker.symbol !== 'string' || !ticker.symbol) return false;
+  const fields = ['lastPrice', 'highPrice', 'lowPrice', 'priceChangePercent', 'quoteVolume', 'volume', 'closeTime'];
+  if (!fields.every(key => ticker[key] !== undefined && ticker[key] !== null && Number.isFinite(Number(ticker[key])))) return false;
+  return Number(ticker.lastPrice) > 0 && Number(ticker.lowPrice) > 0 && Number(ticker.highPrice) >= Number(ticker.lastPrice)
+    && Number(ticker.lowPrice) <= Number(ticker.lastPrice) && Number(ticker.quoteVolume) > 0 && Number(ticker.volume) > 0
+    && quoteTimeAcceptable(ticker.closeTime, now);
+}
 
 export type MiniTickerQuote = {
   symbol: string;

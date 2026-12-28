@@ -20,6 +20,7 @@ import { matchesMomentum, type MomentumFilter } from './utils/momentum';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig, SoundTone } from './types';
 import { deliveryFor, type AlertDelivery, type AlertEvent } from './utils/alertPolicy';
+import { FRESHNESS_MS, isQuoteFresh } from './utils/freshness';
 import { ALARM_PROPERTY, alarmEnabled, migrateSavedAlarm } from './utils/alarmSettings';
 import { opportunityDefaults, opportunityReasons, type OpportunityConfig } from './utils/opportunities';
 import { entryPlan } from './utils/entry';
@@ -186,9 +187,9 @@ export default function App() {
     const q = filter.searchQuery.toUpperCase().replace(/[-_/\s]/g, '');
     const results: ProcessedCoin[] = [];
     for (const c of visualMarket) {
-      if (c.quoteVolume24h < filter.minVolumeUSDT || (q && !c.symbol.includes(q)) || market.now - (c.priceUpdatedAt ?? 0) > 30_000) continue;
+      if (c.quoteVolume24h < filter.minVolumeUSDT || (q && !c.symbol.includes(q)) || !isQuoteFresh(c.priceUpdatedAt, market.now, FRESHNESS_MS.quoteAcrossModules)) continue;
       if(activeModule==='pace'){
-        const p=c.pace,fresh=p?.closedMinute&&p.updatedAt&&market.now-p.updatedAt<=120000;
+        const p=c.pace,fresh=p?.closedMinute&&p.updatedAt&&market.now-p.updatedAt<=FRESHNESS_MS.closedMinutePace;
         if(fresh&&(p.range??0)>=paceModule.min&&(paceModule.direction==='both'||p.direction===paceModule.direction))results.push(c);
       } else if (activeModule === 'opportunities') {
         const reasons = opportunityReasons(c, opportunity, market.now);
@@ -431,11 +432,11 @@ export default function App() {
     const watched=new Set(watchRows.map(c=>c.symbol));
     const alerts=tradeJournal.observe(activeModule,market.coins.filter(c=>watched.has(c.symbol)||tradeJournal.episodes.has(`${activeModule}:${c.symbol}`)).map(c=>{
       const plan=entryPlan(c,activeModule,bottom.timeframes,now);
-      const fresh=now-(c.analysisUpdatedAt??0)<=180000&&!c.analysisError&&now-(c.priceUpdatedAt??0)<=30000;
+      const fresh=now-(c.analysisUpdatedAt??0)<=FRESHNESS_MS.scannerAnalysis&&!c.analysisError&&isQuoteFresh(c.priceUpdatedAt,now,FRESHNESS_MS.quoteAcrossModules);
       const recovery=c.recovery?.fresh&&(c.recovery.score>=70)?c.recovery:undefined;
       const kind=!watched.has(c.symbol)?undefined:plan.confirmed?'Confirmada':recovery?'Recuperación sostenida':c.unusual?.events.length?'Inusual':undefined;
       const score=plan.confirmed?c.technical?.score:recovery?recovery.score:unusualScore(c.unusual?.maxRatio);
-      return {symbol:c.symbol,price:c.lastPrice,at:c.priceUpdatedAt??0,fresh,kind,score,low:recovery?.low??c.technical?.support,period:recovery?.period,weak:c.pace?.direction==='down'&&now-(c.pace.updatedAt??0)<=120000,spread:now-(c.bookUpdatedAt??0)<=30000?c.bookSpread:undefined,volume:c.quoteVolume24h};
+      return {symbol:c.symbol,price:c.lastPrice,at:c.priceUpdatedAt??0,fresh,kind,score,low:recovery?.low??c.technical?.support,period:recovery?.period,weak:c.pace?.direction==='down'&&now-(c.pace.updatedAt??0)<=FRESHNESS_MS.closedMinutePace,spread:isQuoteFresh(c.bookUpdatedAt,now,FRESHNESS_MS.quoteAcrossModules)?c.bookSpread:undefined,volume:c.quoteVolume24h};
     }),now,{weaknessAlerts:weaknessAlerts[activeModule]});
     if(alerts.length)riskAlarm(alerts.join(' | '));
   },[watchRows,market.coins,market.now,activeModule,bottom.timeframes,bstocksActive,watchActive,reportsActive,marketsActive,riskAlarm,weaknessAlerts]);

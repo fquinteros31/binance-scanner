@@ -6,6 +6,7 @@ import type { Candle } from '../utils/analysis';
 import { marketClient } from '../services/market';
 import { historicalCandles } from '../historical/binance';
 import { bounceWindowStart,bounceWindowEnd,nextBounceBoundary,defaultBounceWindow,type BounceWindowConfig } from './bounceWindow';
+import { FRESHNESS_MS, isQuoteFresh } from '../utils/freshness';
 
 export const OPENING_START='11:30',OPENING_END='19:00',OPENING_LAST_MINUTE='18:59';
 export type OpenMarketTab='crypto'|'opening'|'bounce'|'asia';
@@ -64,7 +65,7 @@ export function useOpenMarketData(active:boolean,tab:OpenMarketTab,asiaSymbols:s
               const quote=quotes.get(symbol),last=bars.at(-1),live=now<=queryEnd;
               const finalVerified=now<=end||!!(last&&marketClient.candleCache.read(symbol,'1m',last.time,0));
               if(!finalVerified)complete=false;
-              const price=live&&quote&&now-quote.closeTime<=30000?+quote.lastPrice:last&&(now>queryEnd||now-last.closeTime<=30000)?last.close:undefined;
+              const price=live&&quote&&isQuoteFresh(quote.closeTime,now,FRESHNESS_MS.quoteAcrossModules)?+quote.lastPrice:last&&(now>queryEnd||isQuoteFresh(last.closeTime,now,FRESHNESS_MS.quoteAcrossModules))?last.close:undefined;
               cache.current.set(symbol,merged.filter(c=>c.time>=now-2*86400000));
               buffer[symbol]={symbol,price,quoteAt:quote?.closeTime,bars:tab==='crypto'||tab==='asia'||completeStart&&continuous?bars:[],updatedAt:now,error:now>=start&&(!completeStart||!continuous||!finalVerified)?'Historial parcial de la sesión':undefined};
             }catch(error){if(signal.aborted)return;complete=false;buffer[symbol]={symbol,price:undefined,bars:prior.filter(c=>c.time>=fetchStart&&c.time<=queryEnd),updatedAt:now,error:error instanceof Error?error.message:'Consulta no disponible'};}
