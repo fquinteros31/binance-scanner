@@ -38,7 +38,6 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
     void run();return()=>{controller.abort();clearTimeout(timer);};
   },[scanEnabled]);
   const [error, setError] = useState('');
-  const [wsConnected, setWsConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshId, setRefreshId] = useState(0);
   const [progress, setProgress] = useState({ done: 0, total: 0, failed: 0 });
@@ -99,17 +98,15 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
 
   useEffect(() => {
     if(!dataEnabled)return;
-    let lastMessage=0;
-    const unsubscribe=marketFeed.subscribe((items,live)=>{
-      if(live){lastMessage=Date.now();setWsConnected(true);}
+    // El estado del transporte lo expone MarketFeed; aquí solo se aplican las cotizaciones válidas.
+    const unsubscribe=marketFeed.subscribe(items=>{
       setTickers(previous=>{
         let next=previous;
         for(const item of items){const old=previous.get(item.symbol);if(!old||old.closeTime>item.closeTime||![item.highPrice,item.lowPrice,item.priceChangePercent,item.quoteVolume,item.volume].every(v=>v!=null&&Number.isFinite(+v)))continue;if(Object.keys(item).every(key=>Object.is(old[key as keyof BinanceTicker],item[key])))continue;if(next===previous)next=new Map(previous);next.set(item.symbol,{...old,...item} as BinanceTicker);}
         return next;
       });
     });
-    const watchdog=setInterval(()=>{if(Date.now()-lastMessage>30000)setWsConnected(false);},10000);
-    return()=>{unsubscribe();clearInterval(watchdog);setWsConnected(false);};
+    return()=>{unsubscribe();};
   }, [dataEnabled]);
 
   // A single module owns the complete scan. Switching cancels network, queue and timer.
@@ -203,5 +200,7 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
     }
     return coin;
   }), [tickers, analyses, module, stats, now, paces, momentums, books,scanEnabled,stockSymbols,catalogReady]);
-  return { coins, stockSymbols, stats, error, wsConnected, loading:loading||(scanEnabled&&cryptoOnlyModule(module)&&!catalogReady), progress, now, lastUpdate, refresh: () => setRefreshId(v => v + 1) };
+  // Estado del transporte separado de la frescura de cada símbolo (closeTime por cotización).
+  const feedStatus = dataEnabled ? marketFeed.status(now) : undefined;
+  return { coins, stockSymbols, stats, error, wsConnected: feedStatus?.kind === 'live', feedStatus, loading:loading||(scanEnabled&&cryptoOnlyModule(module)&&!catalogReady), progress, now, lastUpdate, refresh: () => setRefreshId(v => v + 1) };
 }

@@ -242,7 +242,8 @@ test('B02: conexión pendiente, respaldo REST visible y vigilante independiente 
 
 test('B02: reintentos progresivos, mensajes corruptos, cierre duplicado y evento tardío', async () => {
   const clock = new FakeClock(), originalCached = marketClient.cached;
-  marketClient.cached = async () => [restQuote('AAAUSDT', clock.now())];
+  // El respaldo REST simulado conserva una hora anterior para no pisar los eventos en vivo.
+  marketClient.cached = async () => [restQuote('AAAUSDT', clock.time - 60_000)];
   const feed = controlledFeed(clock);
   const off = feed.subscribe(() => {});
   try {
@@ -355,7 +356,7 @@ test('B02: una excepción síncrona del constructor de WebSocket no impide el re
 
 test('B02: desmontaje en StrictMode cancela vigilantes y reintentos sin dejar sockets activos', async () => {
   const clock = new FakeClock(), originalCached = marketClient.cached;
-  marketClient.cached = async () => [restQuote('AAAUSDT', clock.now())];
+  marketClient.cached = async () => [restQuote('AAAUSDT', clock.time - 60_000)];
   const feed = controlledFeed(clock);
   let calls = 0;
   const off1 = feed.subscribe(() => { calls++; }, ['AAAUSDT']);
