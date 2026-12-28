@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState } from 'react';
 import { fetchCatalog,initialCatalog } from '../bstocks/catalog';
-import { reportStorage,reportDownloadUrl } from './storageClient';
+import { reportStorage,reportDownloadUrl,ReportStorageError } from './storageClient';
 import { reportStateLabels,type ReportStorageSnapshot } from './storageTypes';
 import { addDays,chileDate,displayDate } from './time';
 import type { HistoricalConfig,HistoricalReportType } from './types';
@@ -12,11 +12,15 @@ import type { HistoricalDayFilter } from './types';
 const types:[HistoricalReportType,string][]=[['bstocks','Reporte general de bStocks'],['bstocks_summary','bStocks · resumen rápido por bloques'],['bstocks_daily','bStocks · resumen diario 10:30–10:29 (Chile)'],['crypto','Crypto + crypto proxies']];
 const defaults=[...cryptoProxySymbols];
 const button='rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm hover:border-cyan-400 disabled:opacity-50';
+const formatBytes=(bytes:number)=>bytes>=1048576?`${(bytes/1048576).toFixed(2)} MiB`:`${(bytes/1024).toFixed(1)} KiB`;
 export function HistoricalReportsModule({active}:{active:boolean}){
-  const today=chileDate(Date.now()),[catalog,setCatalog]=useState(initialCatalog),[snapshot,setSnapshot]=useState<ReportStorageSnapshot|null>(null),[error,setError]=useState(''),[starting,setStarting]=useState(false),[cancelling,setCancelling]=useState(false),mutation=useRef(false),sequence=useRef(0),restored=useRef(false);
+  const today=chileDate(Date.now()),[catalog,setCatalog]=useState(initialCatalog),[snapshot,setSnapshot]=useState<ReportStorageSnapshot|null>(null),[error,setError]=useState(''),[starting,setStarting]=useState(false),[cancelling,setCancelling]=useState(false),[confirmOpen,setConfirmOpen]=useState(false),mutation=useRef(false),sequence=useRef(0),restored=useRef(false),backRef=useRef<HTMLButtonElement>(null),generateRef=useRef<HTMLButtonElement>(null),pendingSymbols=useRef<string[]|null>(null),pendingBatchId=useRef<string|null>(null);
   const batch=snapshot?.batch,running=starting||batch?.state==='running',progress=batch?.progress??{done:0,total:0,message:''};
+  const saved=batch?.jobs.filter(job=>job.state==='saved'&&job.file)??[];
+  const savedBytes=saved.reduce((total,job)=>total+(job.file?.bytes??0),0);
   const [config,setConfig]=useState<HistoricalConfig>({dayFilters:{bstocks:'weekdays',bstocks_daily:'all',crypto:'all'},types:['bstocks'],periodDays:5,start:addDays(today,-4),end:today,weekends:1,openingStartTime:'10:30',openingEndTime:'10:35',bstocksIntervalSeconds:15,bstocksTimeRanges:[{start:'04:30',end:'18:00'}],allAssets:true,separateBySymbol:false,symbols:defaults,includeBTC:true,includeETH:true});
   const [symbols,setSymbols]=useState(defaults.join(', '));
+  const closeConfirm=()=>{setConfirmOpen(false);pendingSymbols.current=null;pendingBatchId.current=null;requestAnimationFrame(()=>generateRef.current?.focus());};
   useEffect(()=>{if(!active)return;const c=new AbortController();fetchCatalog(c.signal).then(setCatalog).catch(()=>{});return()=>c.abort();},[active]);
   useEffect(()=>{
     if(!active)return;
@@ -31,28 +35,58 @@ export function HistoricalReportsModule({active}:{active:boolean}){
     finally{if(!controller.signal.aborted)timer=setTimeout(poll,1500);}};
     void poll();return()=>{controller.abort();clearTimeout(timer);};
   },[active]);
+  useEffect(()=>{
+    if(!confirmOpen)return;
+    backRef.current?.focus();
+    const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();closeConfirm();}};
+    document.addEventListener('keydown',onKey);
+    return()=>document.removeEventListener('keydown',onKey);
+  },[confirmOpen]);
+  useEffect(()=>{if(!active)setConfirmOpen(false);},[active]);
   if(!active)return null;
   const update=<K extends keyof HistoricalConfig>(key:K,value:HistoricalConfig[K])=>setConfig(old=>({...old,[key]:value}));
   const toggleType=(type:HistoricalReportType)=>setConfig(old=>{const adding=!old.types.includes(type),types=adding?[...old.types,type]:old.types.filter(v=>v!==type);return {...old,types,...(adding&&(type==='bstocks_daily'||type==='bstocks_summary')&&(old.periodDays==='4h'||old.periodDays==='16h')?{periodDays:type==='bstocks_summary'?5 as const:1 as const}:{})};});
-  const generate=async()=>{
-    if(mutation.current)return;
+  const parseDraft=():string[]|null=>{
     setError('');const parsed:string[]=[...new Set<string>(symbols.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
     const invalid=parsed.filter(symbol=>!/^[A-Z0-9]+USDT$/.test(symbol));
-    if(invalid.length){setError(`Símbolos no válidos: ${invalid.join(', ')}`);return;}
-    if(!config.allAssets&&!parsed.length){setError('Escribe al menos un símbolo');return;}
+    if(invalid.length){setError(`Símbolos no válidos: ${invalid.join(', ')}`);return null;}
+    if(!config.allAssets&&!parsed.length){setError('Escribe al menos un símbolo');return null;}
+    return parsed;
+  };
+  const refreshAfterConflict=async()=>{
+    try{const request=++sequence.current,next=await reportStorage('',undefined);if(request===sequence.current)setSnapshot(next);}catch{/* El error original sigue visible. */}
+  };
+  const startGeneration=async(parsedSymbols:string[],expectedBatchId:string|null)=>{
+    if(mutation.current)return;
     mutation.current=true;++sequence.current;setStarting(true);
-    try{setSnapshot(await reportStorage('start',{config:{...config,symbols:parsed},catalog}));restored.current=true;}
-    catch(cause){setError(cause instanceof Error?cause.message:'No se pudo iniciar la generación');}
+    try{setSnapshot(await reportStorage('start',{config:{...config,symbols:parsedSymbols},catalog,expectedBatchId}));restored.current=true;}
+    catch(cause){
+      if(cause instanceof ReportStorageError&&cause.status===409)await refreshAfterConflict();
+      setError(cause instanceof Error?cause.message:'No se pudo iniciar la generación');
+    }
     finally{mutation.current=false;setStarting(false);}
   };
+  const requestGenerate=()=>{
+    if(mutation.current||confirmOpen||running||snapshot===null)return;
+    const parsed=parseDraft();if(!parsed)return;
+    if(saved.length>0){pendingSymbols.current=parsed;pendingBatchId.current=batch?.id??null;setConfirmOpen(true);return;}
+    void startGeneration(parsed,batch?.id??null);
+  };
+  const confirmReplaceAndGenerate=()=>{
+    if(mutation.current)return;
+    const parsed=pendingSymbols.current,expected=pendingBatchId.current;
+    setConfirmOpen(false);pendingSymbols.current=null;pendingBatchId.current=null;
+    if(parsed)void startGeneration(parsed,expected);
+  };
   const cancel=async()=>{
-    if(mutation.current)return;mutation.current=true;++sequence.current;setCancelling(true);
-    try{setSnapshot(await reportStorage('cancel'));}catch(cause){setError(cause instanceof Error?cause.message:'No se pudo cancelar el lote');}
+    if(mutation.current||!batch)return;
+    mutation.current=true;++sequence.current;setCancelling(true);setError('');
+    try{setSnapshot(await reportStorage('cancel',{batchId:batch.id}));}
+    catch(cause){if(cause instanceof ReportStorageError&&cause.status===409)await refreshAfterConflict();setError(cause instanceof Error?cause.message:'No se pudo cancelar el lote');}
     finally{mutation.current=false;setCancelling(false);}
   };
-  const saved=batch?.jobs.filter(job=>job.state==='saved'&&job.file)??[];
 
-  return <section className="space-y-4" aria-label="Reportería histórica">
+  return <><section className="space-y-4" aria-label="Reportería histórica">
     <div className="rounded-2xl border border-cyan-700/50 bg-slate-900 p-5"><h2 className="text-xl font-semibold text-cyan-300">Reportería histórica</h2><p className="mt-2 text-sm text-slate-400">Genera datasets Markdown con datos históricos puros de Binance Spot. Sin señales ni recomendaciones. Los archivos se dividen por su tamaño real en UTF-8, hasta 10 MiB por parte, incluidos los encabezados. Pueden reunir todos los días que quepan. Las partes se numeran con ceros iniciales para conservar el orden, sin cortar filas y repitiendo los encabezados de tablas y activos cuando corresponde. Los tramos consecutivos completos sin movimiento de precio se compactan automáticamente: muestran inicio, fin y cantidad de intervalos, con volumen total. Si el precio se mueve y vuelve, se conservan sus máximos y mínimos; no se agrupa solo por coincidir el cierre. El filtro de días se configura por reporte. La generación continúa al cambiar de módulo o recargar la página mientras la aplicación local siga abierta. BTC y ETH cuentan como activos adicionales cuando se incluyen.</p></div>
     <fieldset disabled={running} className="space-y-4 disabled:opacity-70">
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"><h3 className="font-semibold">1. Tipo de reporte</h3><div className="flex flex-wrap gap-4">{types.map(([value,label])=><label key={value} className="flex gap-2"><input type="checkbox" checked={config.types.includes(value)} onChange={()=>toggleType(value)}/>{label}</label>)}</div></div>
@@ -96,8 +130,8 @@ export function HistoricalReportsModule({active}:{active:boolean}){
     <div className="rounded-xl border border-slate-800 p-4 space-y-3">
       <p className="text-sm text-slate-300">Carpeta de salida: <code className="break-all">{snapshot?.directory??'reportes_historicos/actual'}</code></p>
       <p className="text-xs text-slate-400">Al iniciar un nuevo lote se reemplazan los archivos del lote anterior en esta carpeta. Descarga primero los que quieras conservar. Cambiar los filtros no borra los archivos guardados. Si se cierra la aplicación local, lo terminado se conserva y lo pendiente se marca como interrumpido al volver.</p>
-      <button className={`${button} border-cyan-500 text-cyan-200`} disabled={running||cancelling} onClick={generate}>{running?'Generando reporte...':'Generar reporte'}</button>
-      {batch?.state==='running'&&<button className={button} disabled={cancelling} onClick={cancel}>{cancelling?'Cancelando...':'Cancelar'}</button>}
+      <button ref={generateRef} type="button" className={`${button} border-cyan-500 text-cyan-200`} disabled={running||cancelling||starting||snapshot===null} title={snapshot===null?'Esperando leer el estado de la carpeta de reportes':undefined} onClick={requestGenerate}>{running?'Generando reporte...':'Generar reporte'}</button>
+      {batch?.state==='running'&&<button type="button" className={button} disabled={cancelling||starting} onClick={cancel}>{cancelling?'Cancelando...':'Cancelar'}</button>}
       <div role="status" className="text-sm text-slate-300">{starting?'Preparando lote...':progress.message}{progress.total>0&&` · ${progress.done}/${progress.total} activos procesados`}</div>
       {progress.total>0&&<progress className="w-full" max={progress.total} value={progress.done}/>}
       {error&&<p role="alert" className="text-rose-300">{error}</p>}
@@ -114,5 +148,17 @@ export function HistoricalReportsModule({active}:{active:boolean}){
         <details><summary className="cursor-pointer text-xs text-slate-400">Estado por activo ({job.assets.length})</summary><ul className="mt-2 space-y-1 text-xs">{job.assets.map(asset=><li key={asset.symbol}>{asset.symbol} · {reportStateLabels[asset.state]}{asset.warning&&<span className="text-amber-300"> · {asset.warning}</span>}</li>)}</ul></details>
       </article>)}
     </div>}
-  </section>;
+  </section>
+  {confirmOpen&&batch&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)closeConfirm();}}>
+    <div role="dialog" aria-modal="true" aria-labelledby="replace-report-title" aria-describedby="replace-report-desc" className="w-full max-w-lg space-y-4 rounded-2xl border border-amber-400/50 bg-slate-900 p-5 shadow-2xl">
+      <h3 id="replace-report-title" className="text-lg font-semibold text-amber-200">Reemplazar archivos del lote anterior</h3>
+      <p id="replace-report-desc" className="text-sm text-slate-300">Se reemplazarán {saved.length} {saved.length===1?'archivo':'archivos'} del lote del {displayDate(chileDate(batch.createdAt))} ({formatBytes(savedBytes)}). Descárgalos antes si quieres conservarlos.</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <a role="button" className={button} href={reportDownloadUrl(batch.id)} download>Descargar ZIP</a>
+        <button ref={backRef} type="button" className={button} onClick={closeConfirm}>Volver</button>
+        <button type="button" className={`${button} border-amber-400 text-amber-200`} onClick={confirmReplaceAndGenerate}>Reemplazar y generar</button>
+      </div>
+    </div>
+  </div>}
+  </>;
 }

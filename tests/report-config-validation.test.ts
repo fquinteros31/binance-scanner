@@ -24,7 +24,7 @@ const baseCatalog: Catalog = {
   ],
   fetchedAt: 1_700_000_000_000, fallback: true,
 };
-const payload = (config: unknown = baseConfig, catalog: unknown = baseCatalog) => JSON.parse(JSON.stringify({ config, catalog }));
+const payload = (config: unknown = baseConfig, catalog: unknown = baseCatalog, expectedBatchId: string | null = null) => JSON.parse(JSON.stringify({ config, catalog, expectedBatchId }));
 
 function issuesFor(value: unknown) {
   try { parseReportRequest(value); assert.fail('debió rechazar la configuración'); }
@@ -188,7 +188,7 @@ test('C02: la API rechaza cuerpos inválidos con 413/400/409 estables sin tocar 
 
   // Configuración válida con estimación enorme: 202 y advertencia, sin rechazar el rango largo.
   const longConfig = { ...baseConfig, allAssets: true, periodDays: 'custom', start: '2025-01-01', end: '2025-12-31', types: ['bstocks'], symbols: [] };
-  const accepted = await post(payload(longConfig, baseCatalog));
+  const accepted = await post(payload(longConfig, baseCatalog, saved.id));
   assert.equal(accepted.status, 202, JSON.stringify(accepted.json));
   assert.equal(launches, 1);
   assert.ok(Array.isArray(accepted.json.warnings) && accepted.json.warnings.length === 1);

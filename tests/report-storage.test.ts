@@ -139,14 +139,14 @@ test('the HTTP start endpoint runs jobs in the background and rejects invalid re
   t.after(async()=>{await api.close();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));});
   server.listen(0,'127.0.0.1');await once(server,'listening');const origin=`http://127.0.0.1:${(server.address() as any).port}`;
   const post=(payload:unknown)=>fetch(`${origin}/api/historical-reports/start`,{method:'POST',headers:{'Content-Type':'application/json','X-Report-Storage':'1',origin},body:JSON.stringify(payload)});
-  const started=await post({config,catalog});assert.equal(started.status,202);
+  const started=await post({config,catalog,expectedBatchId:null});assert.equal(started.status,202);
   let batch=(await started.json()).batch;
   for(let i=0;i<100&&batch.state==='running';i++){
     await new Promise(resolve=>setTimeout(resolve,10));batch=(await (await fetch(`${origin}/api/historical-reports`)).json()).batch;
   }
   assert.equal(batch.state,'completed',JSON.stringify(batch));assert.equal(batch.jobs.filter(job=>job.state==='saved').length,3);
-  const invalid=await post({config:{...config,types:['invalid']},catalog});assert.equal(invalid.status,400);
-  const invalidDays=await post({config:{...config,dayFilters:{bstocks:'invalid'}},catalog});assert.equal(invalidDays.status,400);
+  const invalid=await post({config:{...config,types:['invalid']},catalog,expectedBatchId:batch.id});assert.equal(invalid.status,400);
+  const invalidDays=await post({config:{...config,dayFilters:{bstocks:'invalid'}},catalog,expectedBatchId:batch.id});assert.equal(invalidDays.status,400);
   const restored=(await (await fetch(`${origin}/api/historical-reports`)).json()).batch;
   assert.equal(restored.id,batch.id);assert.equal(restored.jobs[0].state,'saved');
 });

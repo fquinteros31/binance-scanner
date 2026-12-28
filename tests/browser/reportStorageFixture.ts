@@ -17,6 +17,11 @@ export async function generatedStorageFixture(page:Page,now:number){
   });
   await page.route('**/api/historical-reports**',async route=>{
     const url=new URL(route.request().url());
+    if(route.request().method()==='POST'){
+      const payload=route.request().postDataJSON()??{};
+      if(url.pathname.endsWith('/start')&&(batch?.id??null)!==payload.expectedBatchId)return route.fulfill({status:409,json:{error:'El lote cambió; actualiza la lista de reportes antes de reemplazarlo',code:'stale_batch',batch}});
+      if(url.pathname.endsWith('/cancel')&&(!batch||payload.batchId!==batch.id))return route.fulfill({status:409,json:{error:'El lote cambió; actualiza la lista de reportes',code:'stale_batch',batch}});
+    }
     if(url.pathname.endsWith('/start')){
       const {config,catalog}=route.request().postDataJSON(),original=marketClient.cached,originalNow=Date.now;
       Date.now=()=>now;

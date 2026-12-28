@@ -28,6 +28,11 @@ test('general bStocks report supports multiple time ranges and exports an overni
   await page.goto('/');
   await page.getByRole('tab',{name:/Reportería histórica/}).click();
   const section=page.getByRole('region',{name:'Reportería histórica'});
+  const generate=async()=>{
+    await section.getByRole('button',{name:'Generar reporte',exact:true}).click();
+    const dialog=page.getByRole('dialog');
+    if(await dialog.count())await dialog.getByRole('button',{name:'Reemplazar y generar',exact:true}).click();
+  };
   const interval=section.getByLabel('Intervalo OHLC bStocks en segundos');
   await expect(interval).toHaveValue('15');
   await interval.fill('60');
@@ -56,7 +61,7 @@ test('general bStocks report supports multiple time ranges and exports an overni
   await expect(section.getByLabel('Separar reportes por símbolos')).toBeVisible();
   await expect(section.getByLabel('Separar reportes por símbolos')).not.toBeChecked();
   await section.getByLabel('Símbolos separados por coma o espacio').fill('COINBUSDT');
-  await section.getByRole('button',{name:'Generar reporte',exact:true}).click();
+  await generate();
   await expect(section.getByText('Reporte generado correctamente')).toBeVisible();
   const pending=page.waitForEvent('download');
   await section.getByRole('button',{name:'Descargar .md',exact:true}).click();
@@ -69,7 +74,7 @@ test('general bStocks report supports multiple time ranges and exports an overni
   expect(content).toContain('PERIODO_EN_CURSO');
   await section.getByLabel('Símbolos separados por coma o espacio').fill('coinbusdt, MSTRBUSDT COINBUSDT');
   await section.getByLabel('Separar reportes por símbolos').check();
-  await section.getByRole('button',{name:'Generar reporte',exact:true}).click();
+  await generate();
   await expect(section.getByText('Reporte generado correctamente')).toBeVisible();
   await expect(section.getByRole('button',{name:'Descargar .md',exact:true})).toHaveCount(2);
   await expect(section.getByRole('button',{name:'Descargar todos (.zip)'})).toBeVisible();
@@ -88,7 +93,7 @@ test('general bStocks report supports multiple time ranges and exports an overni
   await section.getByLabel('Hora inicial bStocks 1').fill('09:30');
   await section.getByLabel('Hora final bStocks 1').fill('09:30');
   await interval.fill('15');
-  await section.getByRole('button',{name:'Generar reporte',exact:true}).click();
+  await generate();
   await expect(section.getByText('Reporte generado correctamente')).toBeVisible();
   const pendingBuckets=page.waitForEvent('download');
   await section.getByRole('button',{name:'Descargar .md',exact:true}).click();
@@ -107,7 +112,7 @@ test('general bStocks report supports multiple time ranges and exports an overni
   await section.getByLabel('Separar reportes por símbolos').uncheck();
   await section.getByLabel('Símbolos separados por coma o espacio').fill('COINBUSDT');
   await interval.fill('1');
-  await section.getByRole('button',{name:'Generar reporte',exact:true}).click();
+  await generate();
   await expect(section.getByText('Reporte generado correctamente')).toBeVisible();
   const pendingSeconds=page.waitForEvent('download');
   await section.getByRole('button',{name:'Descargar .md',exact:true}).click();
@@ -121,7 +126,7 @@ test('general bStocks report supports multiple time ranges and exports an overni
   await section.getByLabel('Fecha final',{exact:true}).fill('2026-09-28');
   for(const [filter,expectedDates] of [['weekends',['2026-09-26','2026-09-27']],['weekdays',['2026-09-25','2026-09-28']],['all',['2026-09-25','2026-09-26','2026-09-27','2026-09-28']]] as const){
     await section.getByLabel('Días incluidos · Reporte general de bStocks',{exact:true}).selectOption(filter);
-    await section.getByRole('button',{name:'Generar reporte',exact:true}).click();
+    await generate();
     await expect(section.getByText('Reporte generado correctamente')).toBeVisible();
     const pendingFiltered=page.waitForEvent('download');
     await section.getByRole('button',{name:'Descargar .md',exact:true}).click();

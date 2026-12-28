@@ -17,9 +17,18 @@ test('saved reports remain visible after reload and can be downloaded while anot
   await page.route('**/api/historical-reports**',route=>{
     const url=new URL(route.request().url());
     if(url.pathname.includes('/file/'))return route.continue({url:downloads+url.pathname+url.search});
-    if(url.pathname.endsWith('/cancel')){batch={...batch,state:'cancelled',progress:{...batch.progress,message:'Generación cancelada; se conservan los archivos guardados'},jobs:batch.jobs.map(job=>job.state==='saved'?job:{...job,state:'cancelled',assets:job.assets.map(a=>({...a,state:'cancelled'}))})};}
-    if(url.pathname.endsWith('/start'))batch={...batch,id:'lote-2',state:'running',jobs:[],progress:{done:0,total:1,message:'Preparando nuevo lote'}};
-    return route.fulfill({json:{directory:'C:\\aplicacion\\reportes_historicos\\actual',batch}});
+    if(route.request().method()==='POST'){
+      const payload=route.request().postDataJSON()??{};
+      if(url.pathname.endsWith('/cancel')){
+        if(payload.batchId!==batch.id)return route.fulfill({status:409,json:{error:'El lote cambió; actualiza la lista de reportes',code:'stale_batch',batch}});
+        batch={...batch,state:'cancelled',progress:{...batch.progress,message:'Generación cancelada; se conservan los archivos guardados'},jobs:batch.jobs.map(job=>job.state==='saved'?job:{...job,state:'cancelled',assets:job.assets.map(a=>({...a,state:'cancelled'}))})};
+      }
+      if(url.pathname.endsWith('/start')){
+        if(payload.expectedBatchId!==batch.id)return route.fulfill({status:409,json:{error:'El lote cambió; actualiza la lista de reportes antes de reemplazarlo',code:'stale_batch',batch}});
+        batch={...batch,id:'lote-2',state:'running',jobs:[],progress:{done:0,total:1,message:'Preparando nuevo lote'}};
+      }
+    }
+    return route.fulfill({json:{directory:'reportes_historicos/actual',batch}});
   });
   await page.goto('/');await page.getByRole('tab',{name:/Reportería histórica/}).click();
   const section=page.getByRole('region',{name:'Reportería histórica'});
@@ -39,6 +48,10 @@ test('saved reports remain visible after reload and can be downloaded while anot
   await section.getByRole('checkbox',{name:'Usar todos los activos correspondientes al reporte'}).check();
   await expect(section.locator('article[data-report-state="saved"]')).toContainText('COINBUSDT');
   await section.getByRole('button',{name:'Generar reporte',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(/Se reemplazarán 1 archivo del lote del \d{2}\/\d{2}\/\d{4}/);
+  await dialog.getByRole('button',{name:'Reemplazar y generar',exact:true}).click();
   await expect(section.locator('article')).toHaveCount(0);
   await expect(section.getByRole('status')).toContainText('Preparando nuevo lote');
 });

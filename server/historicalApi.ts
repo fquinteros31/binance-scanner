@@ -81,7 +81,13 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
         starting=true;
         let began=false;
         try{
-          const {config,catalog,warnings}=parseReportRequest(await body(request)),now=Date.now(),plan=persistentReportPlan(config,catalog,now);
+          const raw=await body(request);
+          const expected=raw&&typeof raw==='object'&&!Array.isArray(raw)?(raw as {expectedBatchId?:unknown}).expectedBatchId:undefined;
+          if(expected!==null&&(typeof expected!=='string'||!expected))throw new HttpError(400,'Indica el lote esperado para iniciar la generación','invalid_config',[{field:'expectedBatchId',message:'expectedBatchId debe ser null (primer lote) o el ID del lote actual'}]);
+          const {config,catalog,warnings}=parseReportRequest(raw);
+          const current=await store.read();
+          if((current?.id??null)!==expected){json(response,409,{error:'El lote cambió; actualiza la lista de reportes antes de reemplazarlo',code:'stale_batch',...(current?{batch:publicBatch(current)}:{})});return;}
+          const now=Date.now(),plan=persistentReportPlan(config,catalog,now);
           const batch=await store.begin(config,catalog,plan,now);began=true;
           task=launch(store.directory,error=>{task=undefined;void store.interrupt(error?.message??'La tarea se interrumpió antes de guardar todos los archivos',batch.id).catch(()=>{});});
           json(response,202,{...await snapshot(),...(warnings.length?{warnings}:{})});
@@ -91,8 +97,18 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
       if(route===`${API_PREFIX}/cancel`){
         if(method!=='POST'){methodNotAllowed(response,'POST');return;}
         storageHeader(request);
-        if((await store.read())?.state==='running')await writeFile(path.join(store.directory,'cancelar'),'cancelar','utf8');
-        json(response,200,await snapshot());return;
+        if(starting){json(response,409,{error:'El nuevo lote se está preparando',code:'conflict'});return;}
+        starting=true;
+        try{
+          const raw=await body(request);
+          const batchId=raw&&typeof raw==='object'&&!Array.isArray(raw)?(raw as {batchId?:unknown}).batchId:undefined;
+          if(typeof batchId!=='string'||!batchId)throw new HttpError(400,'Indica el lote que deseas cancelar','invalid_config',[{field:'batchId',message:'batchId debe ser el ID del lote actual'}]);
+          const current=await store.read();
+          if(!current||current.id!==batchId){json(response,409,{error:'El lote cambió; actualiza la lista de reportes',code:'stale_batch',...(current?{batch:publicBatch(current)}:{})});return;}
+          if(current.state==='running')await writeFile(path.join(store.directory,'cancelar'),'cancelar','utf8');
+          json(response,200,await snapshot());
+        }finally{starting=false;}
+        return;
       }
       const isZip=route===`${API_PREFIX}/zip`,isFile=route.startsWith(`${API_PREFIX}/file/`);
       if(!isZip&&!isFile){json(response,404,{error:'Ruta de reportes no disponible',code:'not_found'});return;}
