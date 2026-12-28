@@ -87,7 +87,7 @@ export function LowBreakPanel({ active, symbols, onAlert }: { active: boolean; s
     const group = grouped.get(key);
     if (group) group.push(event); else grouped.set(key, [event]);
   }
-  return <section aria-label="Rompe mínimos bStocks" className="rounded-xl border border-orange-500/40 bg-orange-950/20 p-3 text-sm space-y-2">
+  return <section id="low-break-bstocks" tabIndex={-1} aria-label="Rompe mínimos bStocks" className="rounded-xl border border-orange-500/40 bg-orange-950/20 p-3 text-sm space-y-2">
     <div className="flex flex-wrap items-center gap-3">
       <label className="text-xs"><input aria-label="Activar rompe mínimos bStocks" type="checkbox" checked={config.enabled} onChange={e=>setConfig(c=>({...c,enabled:e.target.checked}))}/> {config.enabled?'Activado':'Desactivado'}</label>
       <strong className="text-orange-200">Rompe mínimos · bStocks</strong>

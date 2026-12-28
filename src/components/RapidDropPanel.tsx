@@ -37,7 +37,7 @@ export function RapidDropPanel({ kind, config, onChange, onToggle, events, now }
       value={draft[field]} onChange={event => edit(field, event.target.value)} onBlur={() => setDraft(previous => ({ ...previous, [field]: String(config[field]) }))} />{unit}
   </label>;
   const visible = config.enabled ? latestRapidEvents(events,now,config.retentionMinutes) : [];
-  return <section aria-label={`Caídas rápidas ${kind === 'crypto' ? 'Cripto' : 'bStocks'}`} className="rounded-xl border border-rose-500/40 bg-rose-950/20 p-3 text-sm space-y-2">
+  return <section id={`rapid-drop-${kind}`} tabIndex={-1} aria-label={`Caídas rápidas ${kind === 'crypto' ? 'Cripto' : 'bStocks'}`} className="rounded-xl border border-rose-500/40 bg-rose-950/20 p-3 text-sm space-y-2">
     <div className="flex flex-wrap justify-between gap-2">
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-xs text-rose-200"><input aria-label={`Activar caídas rápidas ${kind === 'crypto' ? 'Cripto' : 'bStocks'}`} type="checkbox" checked={config.enabled} onChange={event => onToggle(event.target.checked)} />{config.enabled ? 'Activado' : 'Desactivado'}</label>

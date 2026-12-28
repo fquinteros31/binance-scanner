@@ -1,15 +1,42 @@
 import { unusualScore } from '../utils/ranking';
-import type { UnusualReading } from '../utils/unusual';
+import { unusualCapabilities, type UnusualCapabilityProfile, type UnusualReading } from '../utils/unusual';
 import { formatPercent } from '../utils/scanner';
 
-export function UnusualBadge({ reading, showWindows = false }: { reading?: UnusualReading; showWindows?: boolean }) {
-  if (!reading?.windows.length) return <div className="text-[10px] text-slate-500 min-w-32" data-testid="unusual" title={reading?.reason}>Sin datos suficientes</div>;
-  const events = reading.events, mixed = new Set(events.map(e => e.direction)).size > 1;
+export function UnusualBadge({ reading, showWindows = false, profile }: {
+  reading?: UnusualReading;
+  showWindows?: boolean;
+  profile?: UnusualCapabilityProfile;
+}) {
+  const capabilities = unusualCapabilities(profile ?? reading?.profile ?? 'crypto');
+  const windows = reading?.windows ?? [];
+  const events = reading?.events ?? [];
+  const missing = capabilities.windows.filter(period => !windows.some(window => window.period === period));
+  if (!windows.length && !showWindows) {
+    const text = reading?.reason?.startsWith('Midiendo') ? 'Midiendo historial' : reading?.stale ? 'Última lectura · sin señal activa' : 'Sin datos suficientes';
+    return <div className="text-[10px] text-slate-500 min-w-32" data-testid="unusual" data-active="false" title={reading?.reason}>{text}</div>;
+  }
+  const mixed = new Set(events.map(event => event.direction)).size > 1;
   return <div data-testid="unusual" data-active={events.length > 0} className={`min-w-36 max-w-52 text-xs ${events.length ? 'rounded-lg border border-violet-500/40 bg-violet-500/5 p-2' : ''}`}>
-    {showWindows && <div className="text-[10px] text-slate-400">Base ±2% · ajustada a volatilidad</div>}
-    {showWindows && <div className="grid grid-cols-2 gap-x-2 mb-1">{['1m','5m','15m','30m','1h'].map(period=>{const w=reading.windows.find(w=>w.period===period);return <span key={period} className={w?.unusual?'font-semibold text-violet-200':'text-slate-400'} title={w?`Umbral ±${w.threshold.toFixed(2)}%`:undefined}>{period}: {w?formatPercent(w.change):'Pendiente'}</span>;})}</div>}
-    <div className={events.length ? 'font-semibold text-violet-200' : 'text-slate-500'}>{reading.maxRatio !== undefined && `${unusualScore(reading.maxRatio)}/100 · `}{events.length ? mixed ? 'Giro entre períodos' : events[0].direction === 'up' ? '↑ Subida inusual' : '↓ Caída inusual' : reading.stale ? 'Última lectura · sin señal activa' : 'Sin movimiento inusual'}</div>
-    {events.map(e => <div key={e.period} className={`font-mono mt-1 ${e.direction === 'up' ? 'text-sky-300' : 'text-rose-300'}`}>{e.period}: {formatPercent(e.change)}{e.context && <div data-testid="drop-context" className="font-sans text-[10px] text-amber-200" title={`${e.context.reason} Cambio previo: ${formatPercent(e.context.priorChange)}. Rango previo: ${formatPercent(e.context.priorRange)}.`}>{e.context.label} {e.context.priorChange !== undefined && <span className="text-slate-400">· antes {formatPercent(e.context.priorChange)} / 1 h</span>}</div>}</div>)}
-    <details className="text-[10px] text-slate-400 mt-1"><summary className="cursor-pointer">Ver cambios y umbrales</summary>{reading.windows.map(w => <p key={w.period} className="mt-1">{w.period}: {formatPercent(w.change)} · umbral ±{w.threshold.toFixed(2)}%{w.profile !== 'watch' && ` · habitual ${w.typical.toFixed(2)}%`}</p>)}<p className="mt-1">{reading.windows[0]?.profile === 'watch' ? 'Umbral seleccionado para subidas y caídas.' : reading.windows[0]?.profile ? 'Umbrales configurados para este grupo; habitual = mediana de movimientos anteriores de la misma duración.' : 'Comparación con las 24 h anteriores al movimiento, usando velas de 5 min.'} Índice de intensidad: 50/100 alcanza el umbral; 100 es el límite de la escala. No confirma compra.</p>{reading.reason && <p>{reading.reason}</p>}</details>
+    {showWindows && <div className="text-[10px] text-slate-400">{capabilities.historyBased ? 'Referencia 24 h (velas de 5m) · ' : 'Cambio móvil (velas de 1m) · '}{capabilities.label}</div>}
+    {showWindows && <div className="grid grid-cols-2 gap-x-2 mb-1">{capabilities.windows.map(period => {
+      const window = windows.find(item => item.period === period);
+      return <span key={period} className={window?.unusual ? 'font-semibold text-violet-200' : 'text-slate-400'} title={window ? `Umbral ±${window.threshold.toFixed(2)}%` : `Midiendo: faltan muestras (mínimo ${capabilities.samplesByWindow[period] ?? capabilities.minimumSamples})`}>
+        {period}: {window ? formatPercent(window.change) : 'Midiendo'}
+      </span>;
+    })}</div>}
+    {windows.length > 0 && <div className={events.length ? 'font-semibold text-violet-200' : 'text-slate-500'}>{reading!.maxRatio !== undefined && `${unusualScore(reading!.maxRatio)}/100 · `}{events.length ? mixed ? 'Giro entre períodos' : events[0].direction === 'up' ? '↑ Subida inusual' : '↓ Caída inusual' : reading?.stale ? 'Última lectura · sin señal activa' : 'Sin movimiento inusual'}</div>}
+    {!windows.length && showWindows && <div className="text-slate-500">Midiendo historial</div>}
+    {events.map(event => <div key={event.period} className={`font-mono mt-1 ${event.direction === 'up' ? 'text-sky-300' : 'text-rose-300'}`}>{event.period}: {formatPercent(event.change)}{event.context && <div data-testid="drop-context" className="font-sans text-[10px] text-amber-200" title={`${event.context.reason} Cambio previo: ${formatPercent(event.context.priorChange)}. Rango previo: ${formatPercent(event.context.priorRange)}.`}>{event.context.label} {event.context.priorChange !== undefined && <span className="text-slate-400">· antes {formatPercent(event.context.priorChange)} / 1 h</span>}</div>}</div>)}
+    <details className="text-[10px] text-slate-400 mt-1"><summary className="cursor-pointer">Ver cambios y umbrales</summary>
+      {capabilities.windows.map(period => {
+        const window = windows.find(item => item.period === period);
+        return window
+          ? <p key={period} className="mt-1">{period}: {formatPercent(window.change)} · umbral ±{window.threshold.toFixed(2)}%{capabilities.historyBased && ` · habitual ${window.typical.toFixed(2)}%`}</p>
+          : <p key={period} className="mt-1">{period}: Midiendo — faltan muestras (mínimo {capabilities.samplesByWindow[period] ?? capabilities.minimumSamples})</p>;
+      })}
+      <p className="mt-1">{capabilities.description}</p>
+      <p className="mt-1">{capabilities.historyBased ? 'Índice de intensidad: 50/100 alcanza el umbral; 100 es el límite de la escala.' : 'Umbral seleccionado para subidas y caídas; 1m usa 2 %. Índice de intensidad: 50/100 alcanza el umbral; 100 es el límite de la escala.'} No confirma compra.</p>
+      {reading?.reason && <p>{reading.reason}</p>}
+    </details>
   </div>;
 }

@@ -16,7 +16,7 @@ export function RapidRisePanel({kind,config,onChange,onToggle,events,now}:Props)
     if(raw.trim()&&Number.isFinite(value)&&value>=limits[field][0]&&value<=limits[field][1]&&(field!=='priorMinutes'||Number.isInteger(value)))onChange(field,value);
   }} onBlur={()=>setDraft(old=>({...old,[field]:String(config[field])}))}/>{unit}</label>;
   const visible=config.enabled?latestRapidEvents(events,now,config.retentionMinutes):[];
-  return <section aria-label={`Subidas rápidas ${name}`} className="rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3 text-sm space-y-2">
+  return <section id={`rapid-rise-${kind}`} tabIndex={-1} aria-label={`Subidas rápidas ${name}`} className="rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3 text-sm space-y-2">
     <div className="flex flex-wrap justify-between gap-2"><div className="flex flex-wrap items-center gap-3">
       <label className="flex items-center gap-2 text-xs text-emerald-200"><input aria-label={`Activar subidas rápidas ${name}`} type="checkbox" checked={config.enabled} onChange={event=>onToggle(event.target.checked)}/>{config.enabled?'Activado':'Desactivado'}</label>
       <strong className="text-emerald-200">Subidas rápidas · {name} · ≥{config.thresholdPct}% en hasta {config.windowMinutes} min</strong>

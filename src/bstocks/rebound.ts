@@ -26,7 +26,7 @@ export function reboundReading(row: StockRow, context: StockAnalysis, now: numbe
   changes['24h'] = q?.change24h;
   if (price && q) { changes['Desde máximo 24h'] = percentChange(price, q.high24h); changes['Desde mínimo 24h'] = percentChange(price, q.low24h); }
   const rawCoin = { priceUpdatedAt: q?.at, analysisUpdatedAt: row.bars?.fetchedAt, analysisError: row.error, ...Object.fromEntries(['5m','15m','30m','1h','2h','4h'].map(s => [`priceChange${s}`, changes[s]])) } as ProcessedCoin;
-  const unusual = readUnusual(rawCoin, profile === 'bstocks' ? p.baseline : unusualBaseline(p.fast, now), now, p.samples);
+  const unusual = readUnusual(rawCoin, profile === 'bstocks' ? p.baseline : unusualBaseline(p.fast, now), now, p.samples, profile);
   const last = p.fast.at(-1), previous = p.fast.at(-2), a = p.atr;
   const windows = drawdowns(row, now);
   // Prioritize substantial declines whose lows remain near the live price.

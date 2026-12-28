@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { SoundConfig, NotificationConfig, SoundTone, ScannerModule } from '../types';
 import { ALARM_PROPERTY, alarmEnabled } from '../utils/alarmSettings';
+import { unusualCapabilities } from '../utils/unusual';
 import { playAlertSound } from '../utils/audio';
 import { requestNotificationPermission, sendPushNotification } from '../utils/notifications';
 
@@ -59,6 +60,15 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
       body: 'Este es un aviso de prueba, no una señal de mercado.',
     });
     setTimeout(() => setTestSent(false), 2000);
+  };
+  const goToMonitor = (id: string) => {
+    onClose();
+    setTimeout(() => {
+      const target = document.getElementById(id);
+      if (!target) return;
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      target.focus({ preventScroll: true });
+    }, 0);
   };
 
   const toneOptions: { id: SoundTone; label: string; desc: string }[] = [
@@ -178,12 +188,25 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
             {/* Multi-Threshold Alert Rule Banner */}
             <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-start gap-2.5">
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div className="space-y-1 text-[11px] leading-relaxed">
+              <div className="space-y-2 text-[11px] leading-relaxed">
                 <span className="font-bold text-white block">
-                  Tres motivos de alarma automática
+                  Tres motivos de alarma automática del escáner
                 </span>
                 <p className="text-slate-300">
-                  Una señal pasa a <strong>Confirmada</strong>, o el rango observado llega a <strong>0,5% en aproximadamente un minuto</strong> o se detecta una subida o caída inusual en <strong>5 min, 15 min, 30 min o 1 h</strong>. Todos exigen 10 s y otra actualización de precio. Entrar al filtro, caer más o acercarse a un mínimo no produce una alarma por sí solo. Activa cada motivo en los controles de la tabla. Movimiento rápido también puede ser bajista; no significa compra confirmada.
+                  Estos tres motivos corresponden al <strong>escáner activo</strong> y se activan en los controles de la tabla:
+                  {' '}<strong>señal confirmada</strong> (reglas técnicas),{' '}
+                  <strong>Movimiento observado</strong> (rango observado ≥0,5% en aproximadamente 60 s) e{' '}
+                  <strong>Inusual frente a su historial</strong> ({unusualCapabilities('crypto').label}, según el perfil de la tabla).
+                  Los avisos del escáner exigen 10 s y otra actualización de precio; entrar al filtro, caer más o acercarse a un mínimo no produce una alarma por sí solo.
+                </p>
+                <p className="text-slate-300">
+                  <strong>Caída rápida según tu umbral</strong> no es el escáner: es un monitor independiente con su propio umbral, ventana y aviso.{' '}
+                  <button type="button" className="underline text-amber-200" onClick={() => goToMonitor('rapid-drop-crypto')}>Ir a los controles de Caídas rápidas</button>
+                  {' · '}
+                  <button type="button" className="underline text-amber-200" onClick={() => goToMonitor('rapid-rise-crypto')}>Subidas rápidas</button>
+                  {' · '}
+                  <button type="button" className="underline text-amber-200" onClick={() => goToMonitor('low-break-bstocks')}>Rompe mínimos bStocks</button>.
+                  Los monitores independientes también pueden ser bajistas; no significan compra confirmada.
                 </p>
               </div>
             </div>
