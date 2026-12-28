@@ -230,6 +230,17 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
             <div className="space-y-6">
               <p className="text-xs text-slate-400">Último precio recibido hace {Math.max(0, Math.floor((Date.now() - (coin.priceUpdatedAt ?? 0)) / 1000))} s. Análisis: {coin.analysisUpdatedAt ? new Date(coin.analysisUpdatedAt).toLocaleTimeString('es-CL') : 'pendiente'}.</p>
               <EntryWatch coin={coin} module={module} timeframes={timeframes} now={Date.now()} /><SignalBadge signal={displayedSignal} />
+              {(() => {
+                const observed = coin.observedPace;
+                const fresh = observed?.updatedAt && Date.now() - observed.updatedAt <= 15000;
+                return <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs" data-testid="observed-pace">
+                  <strong className="block text-slate-200">Movimiento observado · últimos 60 s</strong>
+                  <p className="mt-1 text-slate-300">{fresh && observed?.range !== undefined
+                    ? `${observed.direction === 'up' ? '↑ Subiendo' : observed.direction === 'down' ? '↓ Bajando' : '↔ Lateral'} · ${observed.label} · rango ${observed.range.toFixed(2)}% · neto ${observed.net !== undefined ? `${observed.net > 0 ? '+' : ''}${observed.net.toFixed(2)}%` : '—'} · actualizado ${new Date(observed.updatedAt!).toLocaleTimeString('es-CL')}`
+                    : observed?.reason ?? 'Esperando un minuto observado'}</p>
+                  <p className="mt-1 text-slate-500">Lectura separada del «Ritmo · minuto cerrado» de la tabla; describe solo las muestras recientes.</p>
+                </div>;
+              })()}
               {coin.history && <div className="space-y-3"><SignalBadge daily signal={coin.history.dailySignal} /><div className="flex gap-4 flex-wrap text-xs">{bottomTimeframes.map(tf => <span key={tf}>{tf.toUpperCase()}: {coin.history.windows[tf]?.complete ? `${formatPrice(coin.history.windows[tf].low)} · ${formatPercent(coin.history.windows[tf].distance)}` : 'historial insuficiente'}</span>)}</div></div>}
               {klineError && <p role="alert" className="text-rose-300 text-xs">{klineError}</p>}
               <label className="text-xs text-slate-400 block">Coste estimado por operación (comisión + deslizamiento), %:
@@ -557,6 +568,17 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
               <h3 className="text-sm font-semibold text-amber-300">Lectura técnica de {coin.symbol}</h3>
               <p className="text-xs text-slate-400">Calculada en tu navegador con datos públicos de Binance. Se actualiza con el análisis del módulo activo; no requiere claves ni servicios de IA.</p>
               <EntryWatch coin={coin} module={module} timeframes={timeframes} now={Date.now()} /><SignalBadge signal={displayedSignal} />
+              {(() => {
+                const observed = coin.observedPace;
+                const fresh = observed?.updatedAt && Date.now() - observed.updatedAt <= 15000;
+                return <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs" data-testid="observed-pace">
+                  <strong className="block text-slate-200">Movimiento observado · últimos 60 s</strong>
+                  <p className="mt-1 text-slate-300">{fresh && observed?.range !== undefined
+                    ? `${observed.direction === 'up' ? '↑ Subiendo' : observed.direction === 'down' ? '↓ Bajando' : '↔ Lateral'} · ${observed.label} · rango ${observed.range.toFixed(2)}% · neto ${observed.net !== undefined ? `${observed.net > 0 ? '+' : ''}${observed.net.toFixed(2)}%` : '—'} · actualizado ${new Date(observed.updatedAt!).toLocaleTimeString('es-CL')}`
+                    : observed?.reason ?? 'Esperando un minuto observado'}</p>
+                  <p className="mt-1 text-slate-500">Lectura separada del «Ritmo · minuto cerrado» de la tabla; describe solo las muestras recientes.</p>
+                </div>;
+              })()}
               <ul className="list-disc pl-5 space-y-2 text-sm text-slate-300">{displayedSignal.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
               {coin.history && <div className="space-y-2"><h4 className="text-sm text-slate-200">Contexto diario</h4><SignalBadge daily signal={coin.history.dailySignal} /><ul className="list-disc pl-5 space-y-2 text-sm text-slate-300">{coin.history.dailySignal.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul></div>}
               <p className="text-xs text-slate-500">Fuerza y debilidad describen evidencia técnica; no son probabilidades de rentabilidad ni una orden de compra. La sobreventa o la cercanía a un mínimo no confirman por sí solas un giro.</p>

@@ -112,7 +112,7 @@ export const AlertHistoryDrawer: React.FC<AlertHistoryDrawerProps> = ({
                         <ExternalLink className="w-3 h-3 text-slate-500 group-hover/link:text-amber-400" />
                       </a>
                       <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold border ${alert.kind === 'confirmation' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : alert.kind === 'unusual' ? 'bg-violet-500/20 text-violet-300 border-violet-500/30' : alert.kind === 'movement' ? 'bg-sky-500/20 text-sky-300 border-sky-500/30' : 'bg-rose-500/20 text-rose-300 border-rose-500/30'}`}>
-                        {alert.kind === 'confirmation' ? 'Entrada confirmada' : alert.kind === 'unusual' ? 'Movimiento inusual' : alert.kind === 'movement' ? `Rápido: ${alert.movementRange?.toFixed(2)}%` : `Filtro: ${alert.dropPercent.toFixed(1)}%`}
+                        {alert.kind === 'confirmation' ? 'Entrada confirmada' : alert.kind === 'unusual' ? 'Movimiento inusual' : alert.kind === 'movement' ? `Movimiento observado · últimos 60 s: ${alert.movementRange?.toFixed(2)}%` : `Filtro: ${alert.dropPercent.toFixed(1)}%`}
                       </span>
                       {alert.surpassedThreshold !== undefined && (
                         <span className={`px-1.5 py-0.5 rounded font-mono text-[9px] font-bold border ${

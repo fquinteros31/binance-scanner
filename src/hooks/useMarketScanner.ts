@@ -166,7 +166,9 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
     coin.priceRanges = module==='bottoms'&&fresh ? priceRanges(a.lowBars,coin.lastPrice,now,a.updatedAt??0) : undefined;
     coin.windowLows = fresh ? rollingLows(a.lowBars, coin.lastPrice, now, a.updatedAt ?? 0, observed ? { at: observed[0], price: observed[1] } : undefined) : undefined;
     coin.recentLow = recentLow(fresh ? a.recentCandles : undefined, lowSamples.current.get(raw.symbol) ?? [], coin.lastPrice, raw.closeTime, a?.updatedAt ?? 0, now);
+    // Dos lecturas separadas: minuto cerrado para Ritmo/columnas y observado para movimiento y alertas.
     coin.pace = a?.minutePace;
+    coin.observedPace = paces.get(raw.symbol);
     const book=books.get(raw.symbol);coin.bookSpread=book?.spread;coin.bookUpdatedAt=book?.at;
     coin.earlySetup = fresh && now-raw.closeTime<=30000 ? earlySetup(a.lowBars?.fast,coin.lastPrice,coin.pace,a.technical?.atr,now) : undefined;
     coin.recovery = fresh && now-raw.closeTime<=30000 ? sustainedRecovery(a.lowBars,coin.lastPrice,coin.pace,a.technical?.atr,now) : undefined;

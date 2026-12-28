@@ -452,7 +452,8 @@ export default function App() {
       return { symbol: c.symbol, confirmed: plan.confirmed, available: plan.state !== 'unavailable', priceTime: c.priceUpdatedAt ?? 0, candleTime: c.technical?.updatedAt ?? 0 };
     });
     const confirmed = new Set(confirmationTracker.current.update(JSON.stringify([activeModule, [...bottom.timeframes].sort()]), observations, observedAt));
-    const moving = new Set(movementTracker.current.update(activeModule, liveRows, observedAt));
+    // El detector de movimiento usa la lectura observada (últimos 60 s), nunca el minuto cerrado ni la memoria visual.
+    const moving = new Set(movementTracker.current.update(activeModule, liveRows.map(c => ({ symbol: c.symbol, pace: c.observedPace })), observedAt));
     const unusualMode=unusualModes[activeModule];
     const unusualRows=unusualUniverse.map(c=>({...c,unusual:unusualForMode(c.unusual,unusualMode)}));
     const unusual = new Set(unusualTracker.current.update(`${activeModule}:${unusualMode}`, unusualRows, observedAt));
@@ -463,7 +464,7 @@ export default function App() {
       symbol: c.symbol, baseAsset: c.baseAsset, quoteAsset: c.quoteAsset, timestamp: observedAt,
       priceAtTrigger: c.lastPrice, currentPrice: c.lastPrice, entryReference: confirmed.has(c.symbol) ? entryPlan(c, activeModule, bottom.timeframes, observedAt).levels[0]?.price : undefined,
       unusualWindows: unusual.has(c.symbol) ? unusualForMode(c.unusual,unusualMode)?.events : undefined,
-      movementRange: moving.has(c.symbol) ? c.pace?.range : undefined, movementNet: moving.has(c.symbol) ? c.pace?.net : undefined,
+      movementRange: moving.has(c.symbol) ? c.observedPace?.range : undefined, movementNet: moving.has(c.symbol) ? c.observedPace?.net : undefined,
       dropPercent: c.priceChangePercent, dropMetric: '24hChange', highPrice24h: c.highPrice24h, lowPrice24h: c.lowPrice24h,
       volumeUSDT: c.quoteVolume24h, reboundPercent: c.reboundFromLowPercent, isNew: true,
     }));
@@ -471,7 +472,7 @@ export default function App() {
     const enabled = events.filter(e => (e.kind === 'confirmation' && confirmationEnabled) || (e.movementRange !== undefined && movementEnabled) || !!e.unusualWindows?.length);
     if (!enabled.length || !alarms[activeModule]) return;
     const hasConfirmation = enabled.some(e => e.kind === 'confirmation' && confirmationEnabled);
-    const describe = (e: AlertTrigger) => e.kind === 'confirmation' && confirmationEnabled ? `Entrada confirmada: ${e.symbol}` : e.unusualWindows?.length ? `Movimiento inusual: ${e.symbol} · ${e.unusualWindows.map(w => `${w.period} ${w.change >= 0 ? '+' : ''}${w.change.toFixed(2)}%${w.context ? ' · ' + w.context.label : ''}`).join(' · ')}` : `Movimiento rápido: ${e.symbol} · rango ${e.movementRange!.toFixed(2)}% · ${Math.abs(e.movementNet ?? 0) < 0.02 ? 'oscilando' : e.movementNet! > 0 ? 'subiendo' : 'bajando'}`;
+    const describe = (e: AlertTrigger) => e.kind === 'confirmation' && confirmationEnabled ? `Entrada confirmada: ${e.symbol}` : e.unusualWindows?.length ? `Movimiento inusual: ${e.symbol} · ${e.unusualWindows.map(w => `${w.period} ${w.change >= 0 ? '+' : ''}${w.change.toFixed(2)}%${w.context ? ' · ' + w.context.label : ''}`).join(' · ')}` : `Movimiento observado · últimos 60 s: ${e.symbol} · rango ${e.movementRange!.toFixed(2)}% · ${Math.abs(e.movementNet ?? 0) < 0.02 ? 'oscilando' : e.movementNet! > 0 ? 'subiendo' : 'bajando'}`;
     setRowAlerts(previous=>{const next={...previous};for(const symbol in next)if(observedAt-next[symbol].at>=20000)delete next[symbol];for(const event of enabled)next[event.symbol]={at:observedAt,reason:describe(event),kind:event.kind==='confirmation'?'confirmation':event.unusualWindows?.length?'unusual':'movement'};return next;});
     setNotice({ message: enabled.map(describe).join(' | '), at: observedAt, movement: !hasConfirmation });
     const tone = hasConfirmation ? 'confirmation' : soundRef.current.tone;

@@ -84,6 +84,7 @@ export interface ProcessedCoin {
   isPinned?: boolean;
   isOutsideFilter?: boolean;
   pace?: import('./utils/pace').Pace;
+  observedPace?: import('./utils/pace').Pace;
   technical?: import('./utils/analysis').Signal;
   history?: import('./utils/analysis').LowHistory;
   analysisUpdatedAt?: number;

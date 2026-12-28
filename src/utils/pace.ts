@@ -32,6 +32,9 @@ export function closedMinutePace(candles: import('./analysis').Candle[], now: nu
   const ref=candles.filter(c=>c.closeTime<k.time).slice(-20);
   const continuous=ref.length===20&&ref.at(-1)!.time===k.time-60000&&ref.every((c,i)=>!i||c.time-ref[i-1].time===60000);
   const mean=continuous?ref.reduce((s,c)=>s+c.quoteVolume,0)/20:0;
+  // Tendencia de 5 min: toma las últimas 6 velas cerradas de 1 minuto.
+  // trendNet compara apertura de la primera vela con cierre de la sexta (6 min de duración).
+  // efficiency divide ese mismo desplazamiento entre la suma de los 5 tramos cierre-cierre.
   const trend=closed.slice(-6),trendNet=trend.length===6?(trend.at(-1)!.close/trend[0].open-1)*100:net;
   const path=trend.slice(1).reduce((sum,c,i)=>sum+Math.abs(c.close-trend[i].close),0),efficiency=path>0?Math.min(1,Math.abs(trend.at(-1)!.close-trend[0].open)/path):0;
   const direction=Math.abs(trendNet)<.05?'sideways':trendNet>0?'up':'down';
