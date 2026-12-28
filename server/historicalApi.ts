@@ -6,8 +6,7 @@ import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import { persistentReportPlan } from '../src/historical/reporter';
-import type { HistoricalConfig } from '../src/historical/types';
-import type { Catalog } from '../src/bstocks/catalog';
+import { parseReportRequest, ReportConfigError } from '../src/historical/validateConfig';
 import { HistoricalStore,publicBatch } from './historicalStore';
 import { streamReportZip } from './reportZip';
 
@@ -56,18 +55,6 @@ async function body(request:IncomingMessage){
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
   catch{throw new HttpError(400,'La configuración no es un JSON válido','invalid_config');}
 }
-function input(value:any):{config:HistoricalConfig;catalog:Catalog}{
-  const c=value?.config,catalog=value?.catalog,types=['bstocks','bstocks_summary','bstocks_daily','bstocks_opening','crypto','weekend'];
-  if(!c||!Array.isArray(c.types)||!c.types.length||c.types.length>6||new Set(c.types).size!==c.types.length||c.types.some(t=>!types.includes(t)))throw new Error('Selecciona tipos de reporte válidos');
-  if(!['4h','16h',1,2,5,10,15,20,30,'custom'].includes(c.periodDays)||!['4h','16h',1,3,5,10,15,20,'custom'].includes(c.weekends))throw new Error('Período no válido');
-  if(typeof c.start!=='string'||typeof c.end!=='string'||![c.start,c.end].every(date=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))))throw new Error('Fechas no válidas');
-  if(!Array.isArray(c.symbols)||c.symbols.length>5000||c.symbols.some(s=>typeof s!=='string'||!/^[A-Z0-9]+USDT$/.test(s)))throw new Error('Símbolos no válidos');
-  if(typeof c.allAssets!=='boolean'||typeof c.includeBTC!=='boolean'||typeof c.includeETH!=='boolean')throw new Error('Configuración de activos no válida');
-  if(c.bstocksTimeRanges&&(!Array.isArray(c.bstocksTimeRanges)||c.bstocksTimeRanges.length>32))throw new Error('Horarios no válidos');
-  if(c.dayFilters&&(typeof c.dayFilters!=='object'||Array.isArray(c.dayFilters)||Object.entries(c.dayFilters).some(([type,filter])=>!types.includes(type)||!['all','weekdays','weekends'].includes(String(filter)))))throw new Error('Filtro de días no válido');
-  if(!catalog||!Array.isArray(catalog.assets)||catalog.assets.length>5000||catalog.assets.some(a=>!a||typeof a.symbol!=='string'||!/^[A-Z0-9]+USDT$/.test(a.symbol)||typeof a.underlying!=='string'))throw new Error('Catálogo no válido');
-  return {config:c,catalog};
-}
 export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)){
   const store=new HistoricalStore(root);let initializationError:unknown;
   const ready=store.interrupt().catch(error=>{initializationError=error;});let task:Task|undefined,starting=false,readers=0,closed=false;
@@ -75,11 +62,6 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
   const json=(response:ServerResponse,status:number,value:unknown)=>{response.statusCode=status;response.setHeader('Content-Type','application/json; charset=utf-8');response.end(JSON.stringify(value));};
   const methodNotAllowed=(response:ServerResponse,allow:string)=>{response.setHeader('Allow',allow);json(response,405,{error:'Método no permitido',code:'method_not_allowed'});};
   const storageHeader=(request:IncomingMessage)=>{if(request.headers['x-report-storage']!=='1')throw new HttpError(403,'Solicitud de almacenamiento no autorizada','forbidden');};
-  const publicMessage=(error:unknown)=>{
-    const message=error instanceof Error?error.message:'No se pudo acceder a los reportes';
-    const slash=path.resolve(root).replaceAll('\\','/');
-    return message.replaceAll(path.resolve(root),'[ruta local]').replaceAll(slash,'[ruta local]');
-  };
   const handler=async(request:IncomingMessage,response:ServerResponse,next:()=>void)=>{
     const url=new URL(request.url??'/','http://localhost');
     if(url.pathname!==API_PREFIX&&!url.pathname.startsWith(`${API_PREFIX}/`))return next();
@@ -97,12 +79,13 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
         storageHeader(request);
         if(task||starting||readers){json(response,409,{error:'Espera a que termine la generación o descarga actual; puedes cancelar el lote en curso',code:'conflict'});return;}
         starting=true;
+        let began=false;
         try{
-          const {config,catalog}=input(await body(request)),now=Date.now(),plan=persistentReportPlan(config,catalog,now);
-          const batch=await store.begin(config,catalog,plan,now);
+          const {config,catalog,warnings}=parseReportRequest(await body(request)),now=Date.now(),plan=persistentReportPlan(config,catalog,now);
+          const batch=await store.begin(config,catalog,plan,now);began=true;
           task=launch(store.directory,error=>{task=undefined;void store.interrupt(error?.message??'La tarea se interrumpió antes de guardar todos los archivos',batch.id).catch(()=>{});});
-          json(response,202,await snapshot());
-        }catch(error){await store.interrupt(error instanceof Error?error.message:'No se pudo iniciar la tarea');throw error;}finally{starting=false;}
+          json(response,202,{...await snapshot(),...(warnings.length?{warnings}:{})});
+        }catch(error){if(began)await store.interrupt(error instanceof Error?error.message:'No se pudo iniciar la tarea');throw error;}finally{starting=false;}
         return;
       }
       if(route===`${API_PREFIX}/cancel`){
@@ -137,8 +120,9 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
       return;
     }catch(error){
       if(response.headersSent){response.destroy(error instanceof Error?error:undefined);return;}
-      if(error instanceof HttpError)json(response,error.status,{error:error.message,code:error.code,...(error.issues?{issues:error.issues}:{})});
-      else json(response,400,{error:publicMessage(error),code:'bad_request'});
+      if(error instanceof ReportConfigError)json(response,400,{error:error.message,code:'invalid_config',issues:error.issues});
+      else if(error instanceof HttpError)json(response,error.status,{error:error.message,code:error.code,...(error.issues?{issues:error.issues}:{})});
+      else json(response,500,{error:'No se pudo acceder a los reportes',code:'internal_error'});
     }
   };
   return {handler,store,close:async()=>{closed=true;if(task)await task.stop();await store.interrupt();}};

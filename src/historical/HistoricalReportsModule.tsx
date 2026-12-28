@@ -36,7 +36,9 @@ export function HistoricalReportsModule({active}:{active:boolean}){
   const toggleType=(type:HistoricalReportType)=>setConfig(old=>{const adding=!old.types.includes(type),types=adding?[...old.types,type]:old.types.filter(v=>v!==type);return {...old,types,...(adding&&(type==='bstocks_daily'||type==='bstocks_summary')&&(old.periodDays==='4h'||old.periodDays==='16h')?{periodDays:type==='bstocks_summary'?5 as const:1 as const}:{})};});
   const generate=async()=>{
     if(mutation.current)return;
-    setError('');const parsed=[...new Set(symbols.toUpperCase().split(/[\s,;]+/).map(s=>s.replace(/[^A-Z0-9]/g,'')).filter(Boolean))];
+    setError('');const parsed:string[]=[...new Set<string>(symbols.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
+    const invalid=parsed.filter(symbol=>!/^[A-Z0-9]+USDT$/.test(symbol));
+    if(invalid.length){setError(`Símbolos no válidos: ${invalid.join(', ')}`);return;}
     if(!config.allAssets&&!parsed.length){setError('Escribe al menos un símbolo');return;}
     mutation.current=true;++sequence.current;setStarting(true);
     try{setSnapshot(await reportStorage('start',{config:{...config,symbols:parsed},catalog}));restored.current=true;}
