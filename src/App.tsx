@@ -18,7 +18,8 @@ import { dropLabels, type DropKind } from './utils/dropContext';
 import { sharedPins } from './utils/pins';
 import { matchesMomentum, type MomentumFilter } from './utils/momentum';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig } from './types';
+import type { AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig, SoundTone } from './types';
+import { deliveryFor, type AlertDelivery, type AlertEvent } from './utils/alertPolicy';
 import { opportunityDefaults, opportunityReasons, type OpportunityConfig } from './utils/opportunities';
 import { entryPlan } from './utils/entry';
 import { UnusualAlerts } from './utils/unusualAlerts';
@@ -36,7 +37,7 @@ import { useMarketScanner } from './hooks/useMarketScanner';
 import { marketClient } from './services/market';
 import { matchingLows } from './utils/analysis';
 import { intradayMetrics, metricFields, metricLabels, signalForCoin, triggeredMetrics } from './utils/scanner';
-import { playAlertSound, stopAlertSounds, unlockAlertAudio } from './utils/audio';
+import { alertAudioReady, playAlertSound, stopAlertSounds, unlockAlertAudio } from './utils/audio';
 import { sendPushNotification } from './utils/notifications';
 import { ModuleSelector } from './components/ModuleSelector';
 import { ScannerTable } from './components/ScannerTable';
@@ -48,7 +49,7 @@ import { AlertHistoryDrawer } from './components/AlertHistoryDrawer';
 import { OrderSimulatorModal } from './components/OrderSimulatorModal';
 import { LargeCandlesModule } from './largeCandles/LargeCandlesModule';
 import { HistoricalReportsModule } from './historical/HistoricalReportsModule';
-import { OpenMarketsDashboard } from './openMarkets/OpenMarketsDashboard';
+import { OpenMarketsDashboard, type OpenMarketsAlertRequest, type OpenMarketsAlertResult } from './openMarkets/OpenMarketsDashboard';
 import { RapidDropMonitor,type RapidDropEvent } from './utils/rapidDrop';
 import { RapidDropPanel,type RapidDropConfig } from './components/RapidDropPanel';
 import { LowBreakPanel } from './components/LowBreakPanel';
@@ -174,7 +175,7 @@ export default function App() {
   const threshold = activeModule === 'dips' ? Math.abs(filter.minDropPercent) : pump.threshold;
   const configKey = JSON.stringify([activeModule, metrics, threshold, filter.searchQuery, filter.minVolumeUSDT, filter.onlyOversold, filter.onlyRebounding, bottom.timeframes, bottom.distance, bottom.onlyRecovering, opportunity.confirmed, opportunity.unusual, opportunity.strong, opportunity.momentum, opportunity.minScore]);
   useEffect(() => { setSelected(null); stopAlertSounds(); }, [activeModule]);
-  useEffect(() => { if (sound.muteAll || !sound.enabled) stopAlertSounds(); }, [sound.muteAll, sound.enabled]);
+  useEffect(() => { if (sound.muteAll || !sound.enabled) { stopAlertSounds(); if (sound.muteAll) try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(0); } catch { /* vibración opcional */ } } }, [sound.muteAll, sound.enabled]);
   const matches = useMemo(() => {
     const q = filter.searchQuery.toUpperCase().replace(/[-_/\s]/g, '');
     const results: ProcessedCoin[] = [];
@@ -248,6 +249,36 @@ export default function App() {
   const unusualTracker = useRef(new UnusualAlerts());
   const movementTracker = useRef(new MovementAlerts());
   const lastSound = useRef(-Infinity);
+  const soundRef = useRef(sound); soundRef.current = sound;
+  const notificationsRef = useRef(notifications); notificationsRef.current = notifications;
+  // Emisor central: todos los detectores pasan por la política de canales (silencio global incluido).
+  const deliverAlert = useCallback((event: AlertEvent, request: { title?: string; body?: string; tag?: string; tone?: SoundTone; volume?: number; familyAudioEnabled?: boolean; soundAllowed?: boolean; replaceAudio?: boolean } = {}): AlertDelivery => {
+    const currentSound = soundRef.current, currentNotifications = notificationsRef.current;
+    const now = Date.now();
+    const permission = typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported';
+    const delivery = deliveryFor(event, {
+      sound: currentSound, notifications: currentNotifications, notificationPermission: permission,
+      familyAudioEnabled: request.familyAudioEnabled, soundAllowed: request.soundAllowed, soundCooldownMs: 10_000,
+    }, now, lastSound.current);
+    if (delivery.audio) {
+      if (request.replaceAudio) stopAlertSounds();
+      playAlertSound(request.tone ?? currentSound.tone, request.volume ?? currentSound.volume);
+      lastSound.current = now;
+    }
+    if (delivery.notification && request.title) sendPushNotification(request.title, { body: request.body, tag: request.tag }, delivery.vibration);
+    return delivery;
+  }, []);
+  // Mercados abiertos conserva su volumen, interruptor y desbloqueo propios, pero decide el emisor global.
+  const deliverOpenMarketsAlert = useCallback((request: OpenMarketsAlertRequest): OpenMarketsAlertResult => {
+    const { record, withSound, soundOn, volume, soundReady } = request;
+    const audioRequested = withSound && soundOn && volume > 0;
+    const audioUsable = audioRequested && soundReady && alertAudioReady();
+    const delivery = deliverAlert(
+      { family: 'open-markets', kind: record.type, symbol: record.symbol, module: record.source },
+      { title: `${record.symbol} · ${record.source} · ${record.type}`, body: record.text, tag: `open-markets-${record.source}-${record.symbol}-${record.type}`, tone: 'confirmation', volume: volume / 100, familyAudioEnabled: audioUsable },
+    );
+    return { audio: delivery.audio, needsAudioUnlock: audioRequested && soundReady && !audioUsable };
+  }, [deliverAlert]);
   type RapidDropGroup='crypto'|'bstocks';
   type RapidDropSettings=Record<RapidDropGroup,RapidDropConfig>;
   const [rapidDropSettings,setRapidDropSettings]=useState<RapidDropSettings>(()=>{
@@ -340,8 +371,7 @@ export default function App() {
     const text=`${event.symbol} · caída rápida ${Math.abs(event.dropPct).toFixed(2)}% en ${event.seconds<60?`${event.seconds} s`:`${Math.round(event.seconds/60)} min`}${event.priorRisePct===undefined?'':` · subida previa ${event.priorMinutes} min ${event.priorRisePct.toFixed(2)}%`}`;
     setRapidDrops(old=>[{...event,group},...old.filter(item=>item.symbol!==event.symbol||item.group!==group)].filter(item=>Date.now()-item.at<rapidDropSettingsRef.current[item.group].retentionMinutes*60000));
     setRowAlerts(old=>({...old,[event.symbol]:{at:Date.now(),reason:text,kind:'risk'}}));
-    if(sound.enabled&&!sound.muteAll&&Date.now()-lastSound.current>=10000){playAlertSound(sound.tone,sound.volume);lastSound.current=Date.now();}
-    if(notifications.browserPushEnabled)sendPushNotification(text,{body:'Caída observada en Binance Spot. La causa y un posible rebote no están confirmados.',tag:`rapid-drop-${event.symbol}`},notifications.vibrateMobile);
+    deliverAlert({family:'rapid-drop',kind:'drop',symbol:event.symbol},{title:text,body:'Caída observada en Binance Spot. La causa y un posible rebote no están confirmados.',tag:`rapid-drop-${event.symbol}`});
   };
   const rapidDropHandler=useRef(onRapidDrop);rapidDropHandler.current=onRapidDrop;
   const onRapidRise=(event:RapidRiseEvent,group:RapidDropGroup)=>{
@@ -351,8 +381,7 @@ export default function App() {
     const text=`${event.symbol} · subida rápida ${event.risePct.toFixed(2)}% en ${event.seconds<60?`${event.seconds} s`:`${Math.round(event.seconds/60)} min`}${event.priorRisePct===undefined?'':` · subida previa ${event.priorMinutes} min ${event.priorRisePct.toFixed(2)}%`}`;
     setRapidRises(old=>[{...event,group},...old.filter(item=>item.symbol!==event.symbol||item.group!==group)].filter(item=>Date.now()-item.at<rapidRiseSettingsRef.current[item.group].retentionMinutes*60000));
     setRowAlerts(old=>({...old,[event.symbol]:{at:Date.now(),reason:text,kind:'movement'}}));
-    if(sound.enabled&&!sound.muteAll&&Date.now()-lastSound.current>=10000){playAlertSound(sound.tone,sound.volume);lastSound.current=Date.now();}
-    if(notifications.browserPushEnabled)sendPushNotification(text,{body:'Subida observada en Binance Spot tras un período de rango limitado. No confirma continuidad.',tag:`rapid-rise-${event.symbol}`},notifications.vibrateMobile);
+    deliverAlert({family:'rapid-rise',kind:'rise',symbol:event.symbol},{title:text,body:'Subida observada en Binance Spot tras un período de rango limitado. No confirma continuidad.',tag:`rapid-rise-${event.symbol}`});
   };
   const rapidRiseHandler=useRef(onRapidRise);rapidRiseHandler.current=onRapidRise;
   useEffect(()=>{
@@ -383,8 +412,8 @@ export default function App() {
     if(!riskEnabled)return;
     const now=Date.now();setTargetNotice({text,at:now});
     setRowAlerts(previous=>{const next={...previous};for(const symbol in next)if(now-next[symbol].at>=20000)delete next[symbol];for(const part of text.split('|')){const match=part.trim().match(/^([A-Z0-9]+USDT):\s*(.+)$/);if(match)next[match[1]]={at:now,reason:match[2],kind:'risk'};}return next;});
-    if(riskEnabled&&sound.enabled&&!sound.muteAll&&now-lastSound.current>=10000){playAlertSound(sound.tone,sound.volume);lastSound.current=now;}
-  },[riskEnabled,sound.enabled,sound.muteAll,sound.tone,sound.volume]);
+    deliverAlert({family:'risk',symbol:text.split(':')[0]?.trim()},{title:text,body:'Aviso de riesgo del módulo activo.',tag:`risk-${now}`});
+  },[riskEnabled,deliverAlert]);
   useEffect(()=>{tradeJournal.quotes(market.coins.map(c=>({symbol:c.symbol,price:c.lastPrice,at:c.priceUpdatedAt??0})),Date.now());},[market.coins,market.now]);
   useEffect(()=>{const save=()=>tradeJournal.save();window.addEventListener('pagehide',save);return()=>{save();window.removeEventListener('pagehide',save);};},[]);
   useEffect(()=>{
@@ -440,14 +469,24 @@ export default function App() {
     }));
     setHistory(h => [...events, ...h].slice(0, 100));
     const enabled = events.filter(e => (e.kind === 'confirmation' && confirmationEnabled) || (e.movementRange !== undefined && movementEnabled) || !!e.unusualWindows?.length);
-    if (!enabled.length || !alarms[activeModule] || sound.muteAll) return;
+    if (!enabled.length || !alarms[activeModule]) return;
     const hasConfirmation = enabled.some(e => e.kind === 'confirmation' && confirmationEnabled);
     const describe = (e: AlertTrigger) => e.kind === 'confirmation' && confirmationEnabled ? `Entrada confirmada: ${e.symbol}` : e.unusualWindows?.length ? `Movimiento inusual: ${e.symbol} · ${e.unusualWindows.map(w => `${w.period} ${w.change >= 0 ? '+' : ''}${w.change.toFixed(2)}%${w.context ? ' · ' + w.context.label : ''}`).join(' · ')}` : `Movimiento rápido: ${e.symbol} · rango ${e.movementRange!.toFixed(2)}% · ${Math.abs(e.movementNet ?? 0) < 0.02 ? 'oscilando' : e.movementNet! > 0 ? 'subiendo' : 'bajando'}`;
     setRowAlerts(previous=>{const next={...previous};for(const symbol in next)if(observedAt-next[symbol].at>=20000)delete next[symbol];for(const event of enabled)next[event.symbol]={at:observedAt,reason:describe(event),kind:event.kind==='confirmation'?'confirmation':event.unusualWindows?.length?'unusual':'movement'};return next;});
     setNotice({ message: enabled.map(describe).join(' | '), at: observedAt, movement: !hasConfirmation });
-    if (sound.enabled && observedAt - lastSound.current >= 10_000) { stopAlertSounds(); playAlertSound(hasConfirmation ? 'confirmation' : sound.tone, sound.volume); lastSound.current = observedAt; }
-    if (notifications.browserPushEnabled) for (const event of enabled) sendPushNotification(describe(event), { body: event.kind === 'confirmation' && confirmationEnabled ? 'Condiciones técnicas verificadas. Revisa el precio y la invalidación.' : event.unusualWindows?.length ? 'Movimiento superior a su umbral habitual. Revisa la dirección y los niveles de entrada.' : 'Rango observado de al menos 0,5% en aproximadamente un minuto. Puede ser subida, caída u oscilación; no es confirmación de compra.', tag: `signal-${activeModule}-${event.symbol}` }, notifications.vibrateMobile);
-  }, [watchRows, market.coins, unusualUniverse, activeModule, bottom.timeframes, market.now, confirmationEnabled, movementEnabled, unusualModes, sound, notifications, bstocksActive, watchActive,reportsActive,marketsActive]);
+    const tone = hasConfirmation ? 'confirmation' : soundRef.current.tone;
+    enabled.forEach((event, index) => {
+      deliverAlert(
+        { family: event.kind === 'confirmation' ? 'confirmation' : event.unusualWindows?.length ? 'unusual' : 'movement', module: activeModule, symbol: event.symbol },
+        {
+          title: describe(event),
+          body: event.kind === 'confirmation' && confirmationEnabled ? 'Condiciones técnicas verificadas. Revisa el precio y la invalidación.' : event.unusualWindows?.length ? 'Movimiento superior a su umbral habitual. Revisa la dirección y los niveles de entrada.' : 'Rango observado de al menos 0,5% en aproximadamente un minuto. Puede ser subida, caída u oscilación; no es confirmación de compra.',
+          tag: `signal-${activeModule}-${event.symbol}`, tone,
+          ...(index === 0 ? { replaceAudio: true } : {}),
+        },
+      );
+    });
+  }, [watchRows, market.coins, unusualUniverse, activeModule, bottom.timeframes, market.now, confirmationEnabled, movementEnabled, unusualModes, deliverAlert, alarms[activeModule], bstocksActive, watchActive,reportsActive,marketsActive]);
 
   const onSort = (field: string, requestedOrder?: 'asc' | 'desc') => {
     const order = requestedOrder ?? (sort.sortBy === field && sort.sortOrder === 'desc' ? 'asc' : 'desc');
@@ -464,13 +503,12 @@ export default function App() {
     const now=Date.now();setTargetNotice({text,at:now});
     const events:AlertTrigger[]=hits.flatMap(hit=>{const c=market.coins.find(c=>c.symbol===hit.symbol);return c?[{id:`unusual-${scope}-${c.symbol}-${now}`,kind:'unusual' as const,module:scope,symbol:c.symbol,baseAsset:c.baseAsset,quoteAsset:c.quoteAsset,timestamp:now,priceAtTrigger:c.lastPrice,currentPrice:c.lastPrice,unusualWindows:hit.reading.events,dropPercent:c.priceChangePercent,dropMetric:'24hChange' as const,highPrice24h:c.highPrice24h,lowPrice24h:c.lowPrice24h,volumeUSDT:c.quoteVolume24h,reboundPercent:c.reboundFromLowPercent,isNew:true}]:[];});
     setHistory(old=>[...events,...old].slice(0,100));
-    if(sound.enabled&&!sound.muteAll&&now-lastSound.current>=10000){playAlertSound(sound.tone,sound.volume);lastSound.current=now;}
-    if(notifications.browserPushEnabled&&!sound.muteAll) sendPushNotification(text,{body:'Movimiento fuera del umbral seleccionado. Revisa el período y el rebote por separado.',tag:`unusual-${scope}`},notifications.vibrateMobile);
+    deliverAlert({family:'unusual-watch',module:scope},{title:text,body:'Movimiento fuera del umbral seleccionado. Revisa el período y el rebote por separado.',tag:`unusual-${scope}`});
   };
   const button = 'rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs hover:border-amber-300/60';
 
   return <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
-    <header className="border-b border-slate-800 bg-slate-950/95 px-4 sm:px-8 py-4 flex flex-wrap justify-between gap-4 items-center"><div><h1 className="font-bold tracking-wide text-lg">BINANCE <span className="text-amber-300">SPOT SCANNER</span></h1><p className="text-xs text-slate-400 mt-1">{marketsActive?'Mercados abiertos · datos del submódulo activo':<><span className={market.feedStatus?.kind === 'live' ? 'text-emerald-400' : 'text-amber-300'}>● {market.feedStatus?.label ?? 'Actualización REST cada 10 s'}</span> · {market.coins.length} pares verificados</>}</p></div><div className="flex gap-2 flex-wrap"><button className={button} onClick={() => setSound(s => ({ ...s, muteAll: !s.muteAll }))} aria-label="Silenciar todas las alertas">{sound.muteAll ? <VolumeX size={16} /> : <Volume2 size={16} />}</button><button className={button} onClick={() => playAlertSound(sound.tone, sound.volume)}>Probar sonido</button><button className={button} onClick={() => setSettingsOpen(true)} aria-label="Ajustes de alertas"><Sliders size={16} /></button>
+    <header className="border-b border-slate-800 bg-slate-950/95 px-4 sm:px-8 py-4 flex flex-wrap justify-between gap-4 items-center"><div><h1 className="font-bold tracking-wide text-lg">BINANCE <span className="text-amber-300">SPOT SCANNER</span></h1><p className="text-xs text-slate-400 mt-1">{marketsActive?'Mercados abiertos · datos del submódulo activo':<><span className={market.feedStatus?.kind === 'live' ? 'text-emerald-400' : 'text-amber-300'}>● {market.feedStatus?.label ?? 'Actualización REST cada 10 s'}</span> · {market.coins.length} pares verificados</>}</p></div><div className="flex gap-2 flex-wrap"><button type="button" className={button} title={sound.muteAll?'Reactivar todas las alertas':'Silenciar todas las alertas'} onClick={() => setSound(s => { const muteAll=!s.muteAll; if(muteAll){ stopAlertSounds(); try{ if(typeof navigator!=='undefined'&&'vibrate' in navigator)navigator.vibrate(0); }catch{/* vibración opcional */} } return { ...s, muteAll }; })} aria-label={sound.muteAll?'Reactivar alertas':'Silenciar todas las alertas'} aria-pressed={sound.muteAll}>{sound.muteAll ? <VolumeX size={16} /> : <Volume2 size={16} />}</button><button type="button" className={button} title="Prueba manual de sonido; no es una alerta de mercado" onClick={() => playAlertSound(sound.tone, sound.volume)}>Probar sonido (manual)</button><button className={button} onClick={() => setSettingsOpen(true)} aria-label="Ajustes de alertas"><Sliders size={16} /></button>
             <PerformancePanel /><button className={button} onClick={() => setHistoryOpen(true)} aria-label="Historial de alertas"><History size={16} /></button><button className={button} onClick={() => setPlannerOpen(true)}>Simulador</button></div></header>
     <main className="px-3 sm:px-6 lg:px-8 py-5 space-y-4">
       <MarketOverview />
@@ -480,8 +518,7 @@ export default function App() {
       {marketsActive&&<LowBreakPanel active={marketsActive} symbols={bstockSymbols} onAlert={event=>{
         const text=`${event.symbol} · ${event.days}d · ${event.kind==='cerca'?'cerca del mínimo':`${event.kind} el mínimo`} · distancia ${event.distance.toFixed(2)}%`;
         setRowAlerts(old=>({...old,[event.symbol]:{at:event.at,reason:text,kind:'risk'}}));
-        if(sound.enabled&&!sound.muteAll&&Date.now()-lastSound.current>=10000){playAlertSound(sound.tone,sound.volume);lastSound.current=Date.now();}
-        if(notifications.browserPushEnabled&&!sound.muteAll)sendPushNotification(text,{body:`Precio ${event.price} · mínimo ${event.low} · caída desde cierre de última hora ${event.fallPct.toFixed(2)}%`,tag:`low-break-${event.symbol}-${event.days}`},notifications.vibrateMobile);
+        deliverAlert({family:'low-break',symbol:event.symbol},{title:text,body:`Precio ${event.price} · mínimo ${event.low} · caída desde cierre de última hora ${event.fallPct.toFixed(2)}%`,tag:`low-break-${event.symbol}-${event.days}`});
       }}/>}
       <RapidRisePanel kind="crypto" config={rapidRiseSettings.crypto} onChange={(field,value)=>changeRapidRiseSetting('crypto',field,value)} onToggle={enabled=>toggleRapidRise('crypto',enabled)} events={rapidRises.filter(event=>event.group==='crypto')} now={rapidNow}/>
       {!cryptoOnlyScreen&&<RapidRisePanel kind="bstocks" config={rapidRiseSettings.bstocks} onChange={(field,value)=>changeRapidRiseSetting('bstocks',field,value)} onToggle={enabled=>toggleRapidRise('bstocks',enabled)} events={rapidRises.filter(event=>event.group==='bstocks')} now={rapidNow}/>}
@@ -489,7 +526,7 @@ export default function App() {
       {targetNotice && <div role="status" className="rounded-xl border border-amber-400/50 bg-amber-400/10 p-3 text-sm text-amber-200">{targetNotice.text} · {new Date(targetNotice.at).toLocaleTimeString('es-CL')}<button className="ml-3 underline" onClick={() => setTargetNotice(null)}>Cerrar aviso</button></div>}
       <HistoricalReportsModule active={reportsPageActive}/>
       <LargeCandlesModule active={largeCandlesActive}/>
-      <OpenMarketsDashboard active={marketsActive} pins={pins} togglePin={togglePin}/>
+      <OpenMarketsDashboard active={marketsActive} pins={pins} togglePin={togglePin} onDeliverAlert={deliverOpenMarketsAlert}/>
       <BStocksModule rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} active={bstocksActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />
       <BStocksModule watchKind="stocks" title="Mi seguimiento · bStocks" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedBStocks} onWatchChange={next=>setWatchSymbols([...new Set([...watchedCrypto,...next])])} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />
       <BStocksModule watchKind="crypto" title="Mi seguimiento · criptomonedas" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedCrypto} onWatchChange={next=>setWatchSymbols([...new Set([...watchedBStocks,...next])])} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />

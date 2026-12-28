@@ -38,7 +38,11 @@ const time=(at?:number)=>at===undefined?'—':new Date(at).toLocaleTimeString('e
 const scored=(value:number|undefined,label:string)=>value===undefined?'—':<><strong className="text-amber-300">{value}/100</strong><small className="block text-slate-400">{label}</small></>;
 function stored<T>(key:string,fallback:T):T{try{const raw=localStorage.getItem(key);return raw===null?fallback:JSON.parse(raw) as T;}catch{return fallback;}}
 const catalog=initialCatalog(),names=new Map(catalog.assets.map(asset=>[asset.symbol,asset.underlying]));
-type AlertRecord={symbol:string;source:'Premarket'|'Apertura'|'Rebotes';type:string;value:number;at:number;text:string};
+export type OpenMarketsAlertRecord={symbol:string;source:'Premarket'|'Apertura'|'Rebotes';type:string;value:number;text:string};
+export type OpenMarketsAlertRequest={record:OpenMarketsAlertRecord;withSound:boolean;soundOn:boolean;volume:number;soundReady:boolean};
+export type OpenMarketsAlertResult={audio:boolean;needsAudioUnlock:boolean};
+export type OpenMarketsAlertEmitter=(request:OpenMarketsAlertRequest)=>OpenMarketsAlertResult;
+type AlertRecord=OpenMarketsAlertRecord&{at:number};
 type OpeningRow={symbol:string;row:MarketRow;session?:SessionMetrics;opening?:OpeningImpulseReading;events:Candle[]};
 type BounceRow={symbol:string;reading?:BounceReading;session?:SessionMetrics;opening?:OpeningImpulseReading};
 type AsiaRow={symbol:string;row?:MarketRow;session?:SessionMetrics;action:'OBSERVAR'|'VIGILAR'};
@@ -52,7 +56,7 @@ const commonColumns=<T,>(session:(row:T)=>SessionMetrics|undefined,symbol:(row:T
   {key:'belowHigh',label:'Bajo máximo %',value:r=>session(r)?.belowHighPct,render:r=>pct(session(r)?.belowHighPct)},
 ];
 
-export function OpenMarketsDashboard({active,pins,togglePin}:{active:boolean;pins:string[];togglePin:(symbol:string)=>void}){
+export function OpenMarketsDashboard({active,pins,togglePin,onDeliverAlert}:{active:boolean;pins:string[];togglePin:(symbol:string)=>void;onDeliverAlert?:OpenMarketsAlertEmitter}){
   const [tab,setTab]=useState<MarketViewTab>('bounce'),[asia,setAsia]=useState<string[]>(()=>stored('open_markets_asia',asiaDefaults)),[asiaDraft,setAsiaDraft]=useState('');
   const [otherHistorySelection,setOtherHistorySelection]=useState<HistorySelection>('live');
   const [bounceHistorySelection,setBounceHistorySelection]=useState<HistorySelection>('live');
@@ -108,8 +112,11 @@ export function OpenMarketsDashboard({active,pins,togglePin}:{active:boolean;pin
 
   const emitAlert=useCallback((record:Omit<AlertRecord,'at'>,withSound=true)=>{
     setAlerts(previous=>[{...record,at:Date.now()},...previous].slice(0,100));setUnread(previous=>previous+1);
-    if(withSound&&soundOn&&soundReady&&volume>0){if(alertAudioReady())playAlertSound('confirmation',volume/100);else setSoundReady(false);}
-  },[soundOn,soundReady,volume]);
+    if(onDeliverAlert){
+      const result=onDeliverAlert({record,withSound,soundOn,volume,soundReady});
+      if(result.needsAudioUnlock)setSoundReady(false);
+    }else if(withSound&&soundOn&&soundReady&&volume>0){if(alertAudioReady())playAlertSound('confirmation',volume/100);else setSoundReady(false);}
+  },[soundOn,soundReady,volume,onDeliverAlert]);
   const onPremarketAlert=useCallback((alert:PremarketNotice)=>emitAlert(alert,alert.type!=='nuevo mínimo'),[emitAlert]);
 
   useEffect(()=>{
@@ -152,12 +159,18 @@ export function OpenMarketsDashboard({active,pins,togglePin}:{active:boolean;pin
     for(const item of openingRows){if(!item.opening)continue;const key=`${start}:${item.symbol}`,previous=openingAlertStates.current.get(key),result=advanceOpeningAlerts(previous,item.opening);
       openingAlertStates.current.set(key,result.state);
       if(clock>end)continue;
+      const triggered:Array<{kind:string;at:number;label:string;value:number}>=[];
       for(const kind of result.alerts){if(kind==='formación'&&!openingVisual050)continue;
         const at=kind==='confirmado'?item.opening.triggerTime:kind==='fuerte'?item.opening.reached[1.5]:kind==='extensión'?item.opening.reached[2]:kind==='round trip'?item.opening.roundTripTime:item.opening.reached[.5];
         if(at===undefined||clock-at>(at<start+5*60000?30000:90000))continue;
         const label=kind==='confirmado'?'IMPULSO CONFIRMADO · REVISAR ENTRADA':kind==='fuerte'?'IMPULSO FUERTE':kind==='extensión'?'EXTENSION FUERTE':kind==='round trip'?'ROUND TRIP · VIGILAR REBOTE':'IMPULSO EN FORMACION';
-        emitAlert({symbol:item.symbol,source:'Apertura',type:kind,value:kind==='round trip'?item.opening.currentPct:kind==='confirmado'?.8:kind==='fuerte'?1.5:kind==='extensión'?2:.5,text:`${item.symbol} · ${label} · ${time(at)}`},kind==='confirmado'||kind==='extensión'&&openingSound200);
+        triggered.push({kind,at,label,value:kind==='round trip'?item.opening.currentPct:kind==='confirmado'?.8:kind==='fuerte'?1.5:kind==='extensión'?2:.5});
       }
+      if(!triggered.length)continue;
+      // Un solo aviso por símbolo y evaluación; los motivos simultáneos se agrupan y prioriza el de sonido habilitado.
+      const primary=triggered.find(entry=>entry.kind==='confirmado'||(entry.kind==='extensión'&&openingSound200))??triggered[0];
+      const ordered=[primary,...triggered.filter(entry=>entry!==primary)];
+      emitAlert({symbol:item.symbol,source:'Apertura',type:ordered.map(entry=>entry.kind).join(' + '),value:Math.max(...ordered.map(entry=>entry.value)),text:`${item.symbol} · ${ordered.map(entry=>entry.label).join(' + ')} · ${time(primary.at)}`},ordered.some(entry=>entry.kind==='confirmado'||(entry.kind==='extensión'&&openingSound200)));
     }
   },[usActive,tab,openingRows,start,end,clock,emitAlert,openingVisual050,openingSound200]);
   useEffect(()=>{
