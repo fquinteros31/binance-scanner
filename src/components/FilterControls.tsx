@@ -428,7 +428,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
             {/* Slider */}
             <input
               id="slider-min-drop"
@@ -438,10 +438,10 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               step="1"
               value={filterConfig.minDropPercent}
               onChange={(e) => handleThresholdChange(Number(e.target.value))}
-              className="w-full accent-rose-500 cursor-pointer h-2 bg-slate-950 rounded-lg"
+              className="w-full min-w-0 flex-1 accent-rose-500 cursor-pointer h-2 bg-slate-950 rounded-lg"
             />
             {/* Quick preset buttons */}
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1 min-w-0">
               {presetThresholds.map((preset) => (
                 <button
                   key={preset}

@@ -19,6 +19,9 @@ import { UnusualBadge } from './UnusualBadge';
 import { PaceBadge } from './PaceBadge';
 import { SignalBadge } from './SignalBadge';
 import { downloadVisibleTable } from '../utils/tableMarkdown';
+import { TableViewport } from './ui/TableViewport';
+
+const moduleLabels: Record<ScannerModule, string> = { dips: 'Caídas', pumps: 'Subidas', bottoms: 'Mínimos', opportunities: 'Oportunidades', pace: 'Ritmos' };
 
 export function ScannerTable({ unusualTable=false, rangePeriod='4h', rowAlerts = {}, lowColumns = [], coins, module, metrics, timeframes, maxDistance, shownBottomTimeframes = timeframes, now, onSelect, sortBy, sortOrder, onSort, cards = false, showMetrics = true, onTogglePin }: {
   unusualTable?:boolean; rangePeriod?:RangePeriod; rowAlerts?:Record<string,{at:number;reason:string;kind:'confirmation'|'unusual'|'movement'|'risk'}>; lowColumns?: LowPeriod[]; coins: ProcessedCoin[]; module: ScannerModule; metrics: DropMetric[]; timeframes: BottomTimeframe[]; maxDistance: number; shownBottomTimeframes?: BottomTimeframe[]; now: number;
@@ -43,7 +46,7 @@ export function ScannerTable({ unusualTable=false, rangePeriod='4h', rowAlerts =
   return <div className="rounded-2xl border border-slate-800 bg-slate-900/60">
     <div className="flex justify-end px-3 pt-2"><button className="rounded-lg border border-cyan-700 px-3 py-1 text-xs text-cyan-200 hover:border-cyan-400" onClick={()=>downloadVisibleTable(tableRef.current,`${unusualTable?'Inusuales fuera del filtro':'Tabla'} ${module}` ,`${unusualTable?'tabla_inusuales':'tabla'}_${module}`,[`Módulo: ${module}.`,`Filas exportadas según los filtros y el orden visibles.`])}>Descargar .md tabla</button></div>
     <p className="px-3 py-2 text-[10px] text-slate-500">Pulsa una columna para ordenar todas las filas. ☆ mantiene la moneda visible sin darle prioridad. Pulsa ★ para ordenar marcadas primero o al final. Desplaza la tabla horizontalmente para ver todos los períodos. Señales primero; después los períodos seleccionados.</p>
-    <div className="max-w-full" data-testid="table-scroll"><table ref={tableRef} className="w-full text-left text-xs"><thead className="bg-slate-900 text-slate-400"><tr>
+    <TableViewport label={unusualTable ? 'Desplazar columnas de inusuales fuera del filtro' : `Desplazar columnas de ${moduleLabels[module]}`} testId="table-scroll"><table ref={tableRef} className="w-full text-left text-xs"><thead className="bg-slate-900 text-slate-400"><tr>
       {th('Nº', 'tableEnteredAt')}{th('★', 'isPinned')}{th('Moneda', 'symbol')}{th('Estado', 'decision')}{th('Señal 0–100 / antigüedad','signalAge')}{th('Recuperación 0–100', 'recovery')}{th('Última caída inusual','lastDrop')}{th('Mínimo del rango elegido','customRange')}{th('Ejecución','execution')}{th('Inusual · 1m / 5m / 15m / 30m / 1h', 'unusual')}{th('Precio USDT', 'lastPrice')}{module==='bottoms'&&<th className="p-3 whitespace-nowrap">Rango {rangePeriod} / posición</th>}{showMetrics && th('Fuerza técnica', 'score')}{th('Ritmo · minuto cerrado', 'pace')}{showMetrics && <>{module === 'bottoms' && visibleMetrics.map(m => <React.Fragment key={m}>{th(metricLabels[m], String(metricFields[m]))}</React.Fragment>)}{module === 'bottoms' ? shownBottomTimeframes.map(tf => <React.Fragment key={tf}>{th(`Mínimo ${tf.toUpperCase()} / distancia`, `dist${tf}Percent`)}</React.Fragment>) : visibleMetrics.map(m => <React.Fragment key={m}>{th(metricLabels[m], String(metricFields[m]))}</React.Fragment>)}</>}{lowColumns.map(p => <React.Fragment key={p}>{th(`Dist. mínimo ${p}`, `low:${p}`)}</React.Fragment>)}
       <th className="p-3 whitespace-nowrap">Entrada a vigilar (USDT)</th>{th('Distancia a entrada', 'entryDistance')}
       <th className="p-3 whitespace-nowrap">Invalidación</th>
@@ -77,6 +80,6 @@ export function ScannerTable({ unusualTable=false, rangePeriod='4h', rowAlerts =
         </>}
         <td className="p-3"><RecentLowBadge reading={c.recentLow} now={now} /></td>
       </tr>;
-    })}</tbody></table></div>
+    })}</tbody></table></TableViewport>
   </div>;
 }
