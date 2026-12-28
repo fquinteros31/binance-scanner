@@ -1,0 +1,163 @@
+import { expect,test } from '@playwright/test';
+
+test('Apertura and Rebotes share one minute history and preserve both evaluators',async({page})=>{
+  test.setTimeout(90_000);
+  const calls:URL[]=[],errors:string[]=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.clock.install({time:new Date('2026-09-29T14:35:00Z')});
+  await page.addInitScript(()=>localStorage.setItem('open_markets_bounce_window',JSON.stringify({startTime:'11:30',endTime:'11:30',live:true})));
+  await page.routeWebSocket(/binance\.vision/,socket=>socket.close());
+  await page.route('https://www.binance.com/bapi/**',route=>route.fulfill({json:{code:'000000',data:[{type:3,cs:'MSTRBUSDT',ticker:'MSTR',chainId:'56'}]}}));
+  await page.route('https://data-api.binance.vision/api/v3/**',async route=>{
+    const url=new URL(route.request().url()),now=await page.evaluate(()=>Date.now());calls.push(url);
+    if(url.pathname.endsWith('exchangeInfo'))return route.fulfill({json:{symbols:[{symbol:'MSTRBUSDT',baseAsset:'MSTR',quoteAsset:'USDT',status:'TRADING',isSpotTradingAllowed:true}]}});
+    if(url.pathname.endsWith('ticker/24hr'))return route.fulfill({json:[{symbol:'MSTRBUSDT',lastPrice:'99.7',closeTime:now}]});
+    if(url.pathname.endsWith('klines')){
+      if(url.searchParams.get('interval')==='1h')return route.fulfill({json:[]});
+      if(url.searchParams.get('limit')==='61'&&url.searchParams.has('endTime')){
+        const at=Math.floor(Number(url.searchParams.get('endTime'))/60000)*60000;
+        return route.fulfill({json:[[at,'90','90','90','90','10',at+59999,'900',1,'5','450','0']]});
+      }
+      const size=url.searchParams.get('interval')==='1s'?1000:60_000,start=Number(url.searchParams.get('startTime')),end=Number(url.searchParams.get('endTime'));
+      const candles=[];for(let at=start;at<=end;at+=size){const index=Math.floor((at-Date.parse('2026-09-29T14:30:00Z'))/60_000),open=index===0?100:index===1?102:99.5,high=index===0?103:index===1?102:100,low=index===0?100:index===1?99:99.2,close=index===0?102:index===1?99.5:99.7;
+        candles.push([at,String(open),String(high),String(low),String(close),'10',at+size-1,'1000',10,'5','500','0']);}
+      return route.fulfill({json:candles});
+    }
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto('/');await page.getByRole('tab',{name:/Mercados abiertos/}).click();
+  await page.getByRole('tab',{name:/Apertura.*11:30/}).click();
+  const opening=page.getByRole('table',{name:'Tabla Apertura 11:30'});
+  await expect(opening.locator('tbody tr')).toHaveCount(1);
+  await expect(opening.locator('tbody tr')).toContainText('CANDIDATO REBOTE');
+  await expect(opening.locator('tbody tr')).toContainText('65/100');
+  await expect(opening.locator('tbody tr')).toContainText('IMPULSO LIMPIO');
+  await expect(opening.getByRole('columnheader',{name:'Acum. actual 1d'})).toBeVisible();
+  await expect(opening.locator('tbody tr')).toContainText('+10.78%');
+  await page.getByRole('combobox',{name:'Días acumulados en Mercados abiertos'}).selectOption('7');
+  await expect(opening.getByRole('columnheader',{name:'Acum. actual 7d'})).toBeVisible();
+  await expect(opening.locator('tbody tr')).toContainText('+10.78%');
+  await page.getByRole('button',{name:'≥5%',exact:true}).click();
+  await expect(opening.locator('tbody tr')).toHaveCount(0);
+  await page.getByRole('button',{name:'≥1%',exact:true}).click();
+  await expect(opening.locator('tbody tr')).toHaveCount(1);
+  await opening.getByRole('button',{name:'Estrella MSTRBUSDT'}).click();
+  await page.getByRole('button',{name:'≥5%',exact:true}).click();
+  await expect(opening.locator('tbody tr')).toHaveCount(1);
+  await page.getByRole('button',{name:'Todos',exact:true}).click();
+  await opening.getByRole('button',{name:'Estrella MSTRBUSDT'}).click();
+  await page.getByRole('textbox',{name:'Agregar favorito 10:20'}).fill('MSTR');
+  await page.getByRole('button',{name:'Agregar favorito'}).click();
+  await expect(opening.locator('tbody tr')).toContainText('★');
+  await page.getByRole('checkbox',{name:'Solo favoritos 10:20'}).check();
+  await expect(opening.locator('tbody tr')).toHaveCount(1);
+  const fullStart=Date.parse('2026-09-29T14:30:00Z');
+  const fullRequests=()=>calls.filter(url=>url.pathname.endsWith('klines')&&url.searchParams.get('interval')==='1m'&&Number(url.searchParams.get('startTime'))===fullStart).length;
+  const before=fullRequests();expect(before).toBe(1);
+  await page.getByRole('tab',{name:/Rebotes.*horario configurable/}).click();
+  await page.getByLabel('Hora inicial de rebotes',{exact:true}).fill('11:30');
+  await expect(page.getByText(/^Ventana Chile: 2026-09-29 11:30 → En vivo/)).toBeVisible();
+  await expect(page.getByText('Candidatos por round trip desde OPEN (1)')).toBeVisible();
+  const bounce=page.getByRole('table',{name:'Tabla Rebotes'});
+  await expect(bounce.locator('tbody tr')).toHaveCount(1);
+  await expect(bounce.locator('tbody tr')).toContainText('MSTRBUSDT');
+  await expect(bounce.locator('tbody tr')).toContainText('CANDIDATO REBOTE');
+  await expect(bounce.locator('tbody tr')).toContainText(/\d+\/100/);
+  await bounce.getByRole('button',{name:'Estado'}).click();
+  await expect(bounce.getByRole('columnheader',{name:/Estado/})).toHaveAttribute('aria-sort','descending');
+  const minimumGain=page.getByRole('spinbutton',{name:'Subida mínima desde OPEN 11:30'});
+  await expect(minimumGain).toHaveValue('0');
+  await minimumGain.fill('0');
+  await expect(minimumGain).toHaveValue('0');
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('open_markets_bounce_min_gain'))).toBe('0');
+  await expect(bounce.locator('tbody tr')).toHaveCount(1);
+  await bounce.getByRole('button',{name:'Estrella MSTRBUSDT'}).click();
+  await page.getByRole('button',{name:'≥10%',exact:true}).click();
+  await expect(bounce.locator('tbody tr')).toHaveCount(0);
+  await page.getByRole('spinbutton',{name:'Movimiento mínimo en Mercados abiertos'}).fill('0');
+  await expect(bounce.locator('tbody tr')).toHaveCount(1);
+  await minimumGain.fill('10');
+  await expect(bounce.locator('tbody tr')).toHaveCount(0);
+  await minimumGain.fill('0');
+  await expect(bounce.locator('tbody tr')).toHaveCount(1);
+  expect(fullRequests()).toBe(before);
+  expect(errors).toEqual([]);
+});
+
+test('Rebotes with zero minimums includes stocks without a round trip and filters immediately',async({page})=>{
+  test.setTimeout(90000);
+  await page.clock.install({time:new Date('2026-09-29T13:34:59Z')});
+  await page.clock.pauseAt(new Date('2026-09-29T13:35:00Z'));
+  await page.routeWebSocket(/binance\.vision/,socket=>socket.close());
+  const symbols=['MSTRBUSDT','AXTIBUSDT'];
+  await page.route('https://www.binance.com/bapi/**',route=>route.fulfill({json:{code:'000000',data:symbols.map(cs=>({type:3,cs,ticker:cs.slice(0,-5),chainId:'56'}))}}));
+  let sessionRequests=0;
+  await page.route('https://data-api.binance.vision/api/v3/**',async route=>{
+    const url=new URL(route.request().url());
+    if(url.pathname.endsWith('exchangeInfo'))return route.fulfill({json:{symbols:symbols.map(symbol=>({symbol,baseAsset:symbol.slice(0,-4),quoteAsset:'USDT',status:'TRADING',isSpotTradingAllowed:true}))}});
+    if(url.pathname.endsWith('ticker/24hr'))return route.fulfill({json:symbols.map(symbol=>({symbol,lastPrice:symbol==='MSTRBUSDT'?'102':'98',closeTime:Date.parse('2026-09-29T13:35:00Z')}))});
+    if(url.pathname.endsWith('klines')){
+      if(url.searchParams.get('interval')==='1h')return route.fulfill({json:[]});
+      const size=url.searchParams.get('interval')==='1s'?1000:60000;
+      const start=Number(url.searchParams.get('startTime')),end=Number(url.searchParams.get('endTime'));
+      if(!start)return route.fulfill({json:[]});
+      if(size===60000)sessionRequests++;
+      const rising=url.searchParams.get('symbol')==='MSTRBUSDT',candles=[];
+      for(let at=start;at<=end;at+=size){
+        const first=at===Date.parse('2026-09-29T13:30:00Z'),open=first?100:rising?101:98;
+        candles.push([at,String(open),rising?'102':'100',rising?(first?'100':'101'):'97',rising?'102':'98','10',at+size-1,'1000',10,'5','500','0']);
+      }
+      return route.fulfill({json:candles});
+    }
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto('/');
+  await page.getByRole('tab',{name:/Mercados abiertos/}).click();
+  const table=page.getByRole('table',{name:'Tabla Rebotes'});
+  const gain=page.getByRole('spinbutton',{name:'Subida mínima desde OPEN 10:30'});
+  const movement=page.getByRole('spinbutton',{name:'Movimiento mínimo en Mercados abiertos'});
+  await expect(gain).toHaveValue('0');
+  await expect(movement).toHaveValue('0');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table.locator('tbody tr').filter({hasText:'AXTIBUSDT'})).toBeVisible();
+  await expect(table.locator('tbody tr').filter({hasText:'MSTRBUSDT'})).toContainText('SIN PATRÓN DE REBOTE');
+  const before=sessionRequests;
+  await table.getByRole('button',{name:'Estrella MSTRBUSDT'}).click();
+  const maximumDrop=page.getByRole('spinbutton',{name:'Caída máxima en Rebotes (%)',exact:true});
+  await maximumDrop.fill('');
+  await maximumDrop.pressSequentially('-3');
+  await expect(maximumDrop).toHaveValue('-3');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await expect(table.locator('tbody tr')).toContainText('AXTIBUSDT');
+  await maximumDrop.fill('-3.1');await expect(table.locator('tbody tr')).toHaveCount(0);
+  await maximumDrop.fill('0');await expect(table.locator('tbody tr')).toHaveCount(2);
+  await movement.fill('10');
+  await expect(table.locator('tbody tr')).toHaveCount(0);
+  await movement.fill('0');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await gain.fill('1');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await expect(table.locator('tbody tr')).toContainText('MSTRBUSDT');
+  await movement.fill('3');
+  await expect(table.locator('tbody tr')).toHaveCount(0);
+  await gain.fill('0');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await expect(table.locator('tbody tr')).toContainText('AXTIBUSDT');
+  await movement.fill('0');
+  await page.getByRole('button',{name:'85+',exact:true}).click();
+  await expect(table.locator('tbody tr')).toHaveCount(0);
+  await gain.fill('1');
+  await movement.fill('10');
+  await maximumDrop.fill('-3');
+  await page.getByRole('button',{name:'TODOS',exact:true}).click();
+  await expect(gain).toHaveValue('0');
+  await expect(movement).toHaveValue('0');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table.locator('tbody tr').filter({hasText:'AXTIBUSDT'})).toBeVisible();
+  expect(sessionRequests).toBe(before);
+  await expect(maximumDrop).toHaveValue('0');
+  await maximumDrop.fill('-3');await page.reload();
+  await expect(maximumDrop).toHaveValue('-3');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await expect(table.locator('tbody tr')).toContainText('AXTIBUSDT');
+});

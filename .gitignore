@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+.review/
+test-results/
+playwright-report/
+
+reportes_historicos/
+.kilo/

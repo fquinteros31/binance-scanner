@@ -1,0 +1,85 @@
+import { test,expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+test('custom-date filters each date, shows NA, averages matches and restores without fetching',async({page})=>{
+  test.setTimeout(90000);
+  const errors:string[]=[],now=Date.parse('2026-10-21T20:00:00Z');
+  let requests=0;
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.clock.install({time:new Date(now-1000)});
+  await page.clock.pauseAt(new Date(now));
+  await page.routeWebSocket(/binance\.vision/,socket=>socket.close());
+  await page.route('https://www.binance.com/bapi/**',route=>route.fulfill({json:{code:'000000',data:['MSTR','AAPL'].map(ticker=>({type:3,cs:ticker+'BUSDT',ticker,chainId:'56'}))}}));
+  await page.route('https://data-api.binance.vision/api/v3/**',async route=>{
+    const url=new URL(route.request().url());
+    if(url.pathname.endsWith('exchangeInfo'))return route.fulfill({json:{symbols:['MSTR','AAPL'].map(ticker=>({symbol:ticker+'BUSDT',baseAsset:ticker+'B',quoteAsset:'USDT',status:'TRADING',isSpotTradingAllowed:true}))}});
+    if(url.pathname.endsWith('ticker/24hr'))return route.fulfill({json:['MSTR','AAPL'].map(ticker=>({symbol:ticker+'BUSDT',lastPrice:'101',priceChangePercent:'1',closeTime:now}))});
+    if(url.pathname.endsWith('klines')){
+      requests++;
+      if(url.searchParams.get('interval')!=='1m')return route.fulfill({json:[]});
+      const start=Number(url.searchParams.get('startTime')),end=Number(url.searchParams.get('endTime'));
+      if(!start)return route.fulfill({json:[]});
+      const bars=[];
+      for(let at=start;at<=end&&bars.length<1000;at+=60000){
+        const match=url.searchParams.get('symbol')==='MSTRBUSDT'&&at>=Date.parse('2026-10-19T03:00:00Z')&&at<Date.parse('2026-10-20T03:00:00Z');
+        bars.push([at,'100',match?'105':'115',match?'97':'99',match?'101':'110','10',at+59999,'1000',1,'5','500','0']);
+      }
+      return route.fulfill({json:bars});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/');
+  await page.getByRole('tab',{name:/Custom-date/}).click();
+  await page.getByRole('button',{name:'Rango de fechas',exact:true}).click();
+  await page.getByLabel('Fecha inicial',{exact:true}).fill('2026-10-19');
+  await page.getByLabel('Fecha final',{exact:true}).fill('2026-10-20');
+  await page.getByRole('button',{name:'Aplicar',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Consultas 4/4'})).toBeVisible();
+  const table=page.getByRole('table',{name:'Tabla Custom-date',exact:true});
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  const mstr=table.locator('tbody tr').filter({hasText:'MSTRBUSDT'});
+  await table.getByRole('button',{name:'Estrella AAPLBUSDT',exact:true}).click();
+  const before=requests;
+  const filter=page.getByLabel('Caída máxima en Custom-date (%)',{exact:true});
+  await filter.fill('');await filter.pressSequentially('-3');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await expect(mstr.getByText('NA',{exact:true})).toHaveCount(1);
+  await expect(mstr.getByRole('button',{name:'Ver detalle MSTRBUSDT 20/10/2026',exact:true})).toHaveCount(0);
+  await expect(mstr.getByRole('button',{name:'Ver detalle MSTRBUSDT 19/10/2026',exact:true})).toContainText('-3.00%');
+  const headers=await table.locator('thead th').allTextContents();
+  const meanIndex=headers.findIndex(text=>text.includes('Promedio del horario'));
+  await expect(mstr.locator('td').nth(meanIndex)).toContainText('+1.00%');
+  await expect(mstr.locator('td').nth(meanIndex)).toContainText('1/2 días válidos');
+  const download=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Descargar .md tabla',exact:true}).click();
+  const markdown=await readFile(await (await download).path(),'utf8');
+  expect(markdown).toContain('NA');expect(markdown).toContain('Caída máxima por fecha: -3%');
+  expect(markdown).not.toContain('AAPLBUSDT');
+  await filter.fill('-3.1');await expect(table.locator('tbody tr')).toHaveCount(0);
+  await filter.fill('0');await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(mstr.getByText('NA',{exact:true})).toHaveCount(0);
+  await expect(mstr.locator('td').nth(meanIndex)).toContainText('+5.50%');
+  const recovery=page.getByLabel('Desde mínimo en Custom-date (%)',{exact:true});
+  await recovery.fill('5');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(mstr.getByText('NA',{exact:true})).toHaveCount(1);
+  await expect(mstr.getByRole('button',{name:'Ver detalle MSTRBUSDT 19/10/2026',exact:true})).toHaveCount(0);
+  await expect(mstr.locator('td').nth(meanIndex)).toContainText('+10.00%');
+  await filter.fill('-3');
+  await expect(table.locator('tbody tr')).toHaveCount(0);
+  await recovery.fill('2');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await expect(mstr.getByText('NA',{exact:true})).toHaveCount(1);
+  await expect(mstr.locator('td').nth(meanIndex)).toContainText('+1.00%');
+  const combinedDownload=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Descargar .md tabla',exact:true}).click();
+  const combinedMarkdown=await readFile(await (await combinedDownload).path(),'utf8');
+  expect(combinedMarkdown).toContain('Desde mínimo por fecha: al menos 2%');
+  expect(combinedMarkdown).not.toContain('AAPLBUSDT');
+  await filter.fill('0');await recovery.fill('0');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(mstr.getByText('NA',{exact:true})).toHaveCount(0);
+  await expect(mstr.locator('td').nth(meanIndex)).toContainText('+5.50%');
+  expect(requests).toBe(before);
+  expect(errors).toEqual([]);
+});

@@ -1,0 +1,1121 @@
+# Plan de mejoras y seguimiento de Binance Spot Scanner
+
+**Fecha del diagnóstico** 28 de diciembre de 2026 · **Alcance** aplicación React, datos públicos, alertas y reportes locales · **Estado** plan propuesto, ninguna mejora implementada.
+
+Empieza por [A01](#a01). Consulta [el tablero](#tablero), [el orden de entregas](#entregas) y [la bitácora](#bitacora). Para trabajar con poco contexto, copia [la instrucción de ejecución](#instruccion), la ficha de una tarea y los contratos que mencione. Cada enlace del tablero lleva a la ficha correspondiente. Los nombres y rutas corresponden a esta copia del proyecto. Las rutas marcadas «crear» son propuestas.
+
+## Qué haría primero
+
+1. **Recuperar la confianza en los datos en vivo.** El canal configurado tiene retiro anunciado y el doble de pruebas responde con el contrato antiguo. Un precio que se refresca por REST puede ocultar el problema. A01, A02, B01–B03.
+2. **Proteger los reportes ya generados y el silencio global.** El servidor local reemplaza un lote completo y algunos emisores de avisos siguen políticas distintas. C01–C05 y D01–D03.
+3. **Hacer visibles los resultados.** En móvil el selector actual ocupa por sí solo más de una pantalla. En Caídas la tabla ensancha el documento. Corregir primero el desborde en E01. Después compactar navegación, monitores y filtros, conservando todas las funciones.
+4. **Optimizar con mediciones.** Separar conexiones, cálculo y presentación. Medir una carga fría y una caliente antes de cambiar la caché, el tamaño de los lotes o las vistas. Evitar una reescritura global.
+
+El primer objetivo de producto combina una cotización verificable, alertas controlables, reportes protegidos y una tabla que se puede leer en el teléfono. Las ampliaciones de producto quedan separadas al final.
+
+<a id="instruccion"></a>
+## Instrucción para el modelo que implementará cada tarea
+
+~~~text
+Trabaja en español sobre docs/PLAN_MEJORAS.md. Implementa solo el ID que te indique.
+Si no indico ID, retoma la tarea en curso y, si no hay una, toma la primera
+pendiente de mayor prioridad con requisitos cumplidos. No inicies tareas optativas
+sin que se haya elegido esa ampliación. Lee el resumen, los contratos, la ficha
+y la última entrada de la bitácora. Localiza las funciones por nombre con rg.
+1. Comprueba el comportamiento actual y el estado de los archivos que tocarás.
+2. Anota EN CURSO en la bitácora. Reproduce el caso con datos simulados.
+3. Añade o ajusta la prueba que expresa el resultado esperado. Comprueba la causa.
+4. Aplica el cambio mínimo de la ficha. Conserva los flujos ajenos a ella.
+5. Ejecuta la prueba local, el tipado y los controles de cierre que correspondan.
+6. Registra resultado, comando, archivos y siguiente ID en el mismo Markdown.
+   Marca [x] solo con evidencia. Si no puedes verificar, deja [ ] y anota REVISIÓN.
+7. Termina indicando qué cambió, qué se comprobó y qué sigue. No continúes
+   automáticamente con otra ficha ni cambies expectativas para ocultar fallos.
+~~~
+
+**Extraer una sola ficha en PowerShell**. Cambia únicamente el ID de la primera línea. El siguiente bloque es de lectura y evita cargar el plan completo en el contexto del modelo.
+
+~~~powershell
+$tarea = 'A01'
+$plan = Get-Content -LiteralPath 'docs/PLAN_MEJORAS.md' -Encoding utf8 -Raw
+$bloque = [regex]::Match($plan, "(?ms)^### $tarea · .*?(?=^<a id=|^## |\z)")
+if ($bloque.Success) { $bloque.Value } else { Write-Error 'ID desconocido' }
+~~~
+
+**Si la ficha es grande**, resuelve solo su primer paso pendiente y escribe «siguiente paso 2 de 4» con la función concreta. Una prueba que ya falla se identifica antes del cambio, se registra y se asigna a su ficha. Si el comportamiento ya existe, verifica el caso completo y documenta la evidencia en lugar de duplicarlo.
+
+**Cómo ahorrar contexto**. Lee fragmentos con `rg -n "nombre" ruta` y `Get-Content -Encoding utf8 ruta | Select-Object -Skip 100 -First 35`. Evita pegar de una vez `App.tsx`, `catalog.json`, `reporter.ts`, las capturas y los reportes. Esta carpeta no tiene metadatos Git detectables al revisar. Si sigue así, conserva una copia de los archivos que vayas a editar fuera del árbol de fuentes. Si hay repositorio, revisa `git status --short` y separa los cambios ajenos. Nunca restaures toda la carpeta para deshacer una ficha.
+
+## Diagnóstico reproducible
+
+| Área | Evidencia observada | Consecuencia para el plan |
+|---|---|---|
+| Entorno | Windows, Node 22.19.0, npm 10.9.3, build de Vite 6.4.3. `npm run lint` ejecuta `tsc --noEmit` | TypeScript pasa. Aún falta lint de React y de efectos |
+| Pruebas | `npm test` ejecutó 254 pruebas en 25 archivos, 254 correctas. Playwright descubrió 63 casos en 17 especificaciones | El script de Node enumera rutas manualmente. Añadir un archivo sin registrarlo lo deja fuera |
+| Navegador | 43 de 63 casos pasaron y 20 fallaron en 14,3 min con Chrome y Vite aislado. Ver [detalle de fallos](#i01) | Los casos simulados no demuestran conexión real con el proveedor |
+| Distribución | Compilación de producción en memoria, 1 JS de 763.065 B (230.567 B gzip), 1 CSS de 60.127 B (10.132 B gzip) | Medir los recursos que se cargan realmente al abrir Rebotes después de dividir módulos |
+| Composición | `App.tsx` ronda 74 KB, `OpenMarketsDashboard.tsx` 46 KB, `reporter.ts` 38 KB. Hay varias líneas con componentes y efectos enteros | Extraer por responsabilidad con pruebas de equivalencia. No aplicar formato masivo junto con lógica |
+| Primer uso | `marketsActive=true` y `tab='bounce'`. Diez destinos principales, cinco del escáner y cinco adicionales | Conservar Mercados abiertos → Rebotes al iniciar sin preferencias |
+| Datos | `marketFeed.ts` abre `!ticker@arr` y exige `P`. `MarketService`, `CandleCache`, `SharedRequests`, `RequestScheduler` e IndexedDB ya existen | Corregir contrato y reutilizar los servicios. No añadir un segundo socket |
+| Código y guía | README menciona 3000/3001 y ausencia de API. Scripts usan 3001/3003 y Vite monta `/api/historical-reports` en dev y preview | Separar explícitamente modo estático y modo con almacenamiento local |
+| Reportes | `HistoricalStore.begin` sustituye `reportes_historicos/actual`. La carpeta existente tenía estado terminado | Cualquier prueba de escritura de reportes usará una raíz temporal independiente |
+| Funciones desconectadas | `PriceTargetCell`, `PriceTargetModal` y `PriceTargetCrossings` existen. El árbol principal no los usa y descarta `manualTarget` al ordenar | Decidir explícitamente si reactivar el objetivo manual. Conservar datos anteriores |
+
+### Tamaños medidos en Chrome
+
+Se compiló con `build({build:{write:false}})` y se entregaron los archivos desde memoria con Playwright. Contexto nuevo por ancho, zona `America/Santiago`, idioma `es-CL`, reloj iniciado en `2026-12-11T20:10:10Z`. Datos de `fixture(page,{live:true})` de `tests/browser/scanner.spec.ts`, API de reportes simulada, fuentes remotas bloqueadas. Se recorrieron las mismas seis vistas por ancho. Lecturas de referencia a unos 400 ms del cambio, variables según fuente, datos y máquina. Para los nuevos tests esperar el estado relevante, sin repetir esa espera fija.
+
+| Ventana CSS | Alto del selector | Inicio de Mercados abiertos | Primera tabla de Rebotes | Tabla Caídas | Ancho del documento en Caídas | Ancho en bStocks | Ancho en Mi seguimiento |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1440 × 900 | 252 | 1365 | 2264 | 1794 | 2858 | 2038 | 2222 |
+| 768 × 1024 | 614 | 2155 | 3338 | 2766 | 2850 | 2030 | 2214 |
+| 390 × 844 | 1204 | 3625 | 5111 | 4596 | 2838 | 2018 | 2202 |
+| 360 × 800 | 1204 | 3863 | 5423 | 4762 | 2838 | 2018 | 2202 |
+
+Las posiciones son coordenadas Y en px del documento. La tabla de Rebotes estaba vacía y la de Caídas tenía una fila. A 390 px, el formulario de Reportería comenzaba en Y=3189 y el módulo Velas grandes en Y=2433. No extrapolar esto a tiempos de carga ni al volumen real del mercado.
+
+**Metas propuestas para la misma prueba**, con paneles secundarios cerrados y sin incidencias. El documento mide como máximo `clientWidth + 1`. El título y la acción principal del módulo quedan dentro de los primeros 300 px en escritorio y 400 px en móvil. El encabezado de resultados de Caídas y Rebotes, o su estado vacío equivalente, aparece antes de Y=650 en escritorio y Y=780 en móvil. El detalle horizontal de una tabla puede desplazarse dentro de su región. Confirmar los cuatro anchos y también 320 px con zoom. No ocultar mensajes críticos para cumplir una cifra.
+
+<a id="contratos"></a>
+## Contratos que deben sobrevivir a los cambios
+
+| Código | Regla verificable |
+|---|---|
+| K1 | Solo lectura de datos públicos. Sin órdenes, claves de exchange, servicios de pago, envío de portafolios ni cambios de estrategia. El simulador y el diario son locales. Diferenciar puntuación técnica, datos observados y escenarios hipotéticos |
+| K2 | Verificar pares con `exchangeInfo`, cotización USDT, Spot habilitado y exclusiones de `assets.ts`. `cryptoOnlyModule` excluye bStocks en Caídas, Subidas y Oportunidades. Velas grandes también los excluye. Mínimos y Ritmos tienen reglas propias. Mantener el catálogo incluido más los símbolos nuevos válidos |
+| K3 | Mostrar una última lectura con antigüedad es válido. Disparar una confirmación con esa copia es incorrecto. La ausencia se representa por `undefined` o estado explícito. Cero es dato. No inventar velas, precios, porcentajes ni orden de extremos intravela |
+| K4 | Solo se ejecuta el análisis detallado del destino activo. Excepciones intencionadas que deben documentarse son resumen global, monitores rápidos que correspondan a la pantalla, vigilancia explícita de objetivos si se activa y tareas de reportes ya iniciadas. Cerrar un panel visual no apaga un detector |
+| K5 | En el escáner, una estrella sobrevive a filtros de vista dentro del universo admitido. Una exclusión de mercado prevalece. Conservar la tabla de inusuales externos, el orden propio, la permanencia de 120 s donde corresponda, la excepción actual de Ritmos y el reinicio por cambios manuales. En Rebotes y Custom-date hay filtros que también afectan a estrellas |
+| K6 | Separar «Filtrar por» de «Mostrar columnas». Cambiar una columna no altera coincidencias, alertas o estrellas. Conservar Nº por sesión y módulo. Los ausentes van al final en ambos sentidos salvo agrupaciones explícitas. Sin paginación ni segundo scroll vertical en la tabla principal |
+| K7 | Conservar reglas específicas de cada familia de alertas, histéresis, pausas, observaciones nuevas y datos frescos. No convertir una alarma desactivada en sonido por abrir otra vista. Una prueba manual debe identificarse como tal |
+| K8 | Definir instantes en ms UTC. Mostrar fechas de sesiones chilenas con `America/Santiago` y regulares estadounidenses con `America/New_York`. Identificar el intervalo de cada función, especialmente si el final es inclusivo o exclusivo. Conservar la precisión real de la fuente |
+| K9 | Mantener nombres compatibles de archivos y columnas, orden de filas exportadas, caracteres UTF-8, compactación sin pérdida, partes de hasta 10 MiB y descarga de archivos ya completos tras cancelar. No experimentar sobre reportes reales |
+| K10 | Mantener React, TypeScript, Vite, Tailwind y la arquitectura local. No sustituir componentes, instalar librerías o introducir infraestructura solo por preferencia. Cualquier migración debe leer el formato anterior y poder retroceder sin borrar preferencias |
+
+<a id="pruebas"></a>
+## Cómo verificar una ficha
+
+Ejecutar desde la raíz. En PowerShell, usar comillas si se escribe la ruta completa porque contiene `&`. No iniciar dos servidores de la misma raíz con un lote activo. Antes de que estén listas A01 y C01, comprobar que no haya lotes en curso y usar una copia aislada para probar la API o el inicio del servidor.
+
+~~~powershell
+node --version
+npm run lint
+npm test
+node --import tsx --test tests/market-feed.test.ts tests/market-service.test.ts
+node node_modules/@playwright/test/cli.js test --list
+npm run test:ui -- tests/browser/scanner.spec.ts -g "arrival order"
+npm run build
+~~~
+
+| Control | Cuándo | Evidencia mínima |
+|---|---|---|
+| T | Cada cambio de código | `npm run lint` y prueba de Node afectada. Si se crea un test, comprobar que lo recoge `npm test` |
+| U | Lógica de negocio, datos o persistencia | T y `npm test` completo. Anotar el recuento y fallos previos y nuevos por separado |
+| V | Cambio visible | T más `npm run test:ui -- tests/browser/archivo.spec.ts`, sustituyendo la ruta por la de la ficha. Probar 390 y 1440 px. Si cambia el diseño común, repetir los cuatro anchos y teclado |
+| R | Reportes | U, `tests/report-storage.test.ts` con carpeta temporal y los casos de navegador de historial, resumen y almacenamiento. Comprobar una descarga sin tocar el lote del usuario |
+| F | Hito, navegación o paquete | U, suite de interfaz completa con Chrome, build, carga limpia, recarga con preferencias y comparación del tamaño de recursos. Validar rutas de assets en estático y en preview |
+
+Si aparece `spawn EPERM` antes de arrancar Node, esbuild o Chrome, registrar un bloqueo del entorno y repetir en un entorno autorizado. Si se ve un fallo de aserción, guardar nombre de prueba, esperado, observado y datos de reproducción. El último resultado en `test-results/.last-run.json` no reemplaza una ejecución.
+
+<a id="tablero"></a>
+## Tablero único de seguimiento
+
+**P0** protege datos, alertas o archivos. **P1** resuelve usos diarios y errores visibles. **P2** mejora coste, mantenimiento y consistencia. **P3** es ampliación opcional. **S** indica un cambio localizado. **M** incluye integración con otra unidad. **L** requiere dividir los pasos en sesiones pequeñas. Las dependencias son de implementación. Se puede adelantar cualquier tarea independiente.
+
+**62 fichas** · 12 P0 · 32 P1 · 13 P2 · 5 P3 opcionales. [Volver a la instrucción](#instruccion) · [Contratos](#contratos) · [Comandos](#pruebas) · [Registrar avance](#bitacora).
+
+Cada casilla enlaza su ficha. El tablero está agrupado por área. Para implementar en secuencia usa el [orden de entregas](#entregas).
+
+### A · Preparación, pruebas y documentación (4)
+
+- [x] [A01 · Aislar el entorno y fijar la línea base](#a01) · P0 · S
+- [x] [A02 · Incluir automáticamente las pruebas nuevas](#a02) · P0 · S
+- [ ] [A03 · Corregir el arranque y la descripción de producto](#a03) · P1 · S · requiere A01, C01
+- [x] [A04 · Crear datos de prueba reutilizables y medidas de interfaz](#a04) · P1 · M · requiere A01
+
+### B · Precios, calidad y continuidad de datos (6)
+
+- [ ] [B01 · Migrar el WebSocket al formato vigente de Binance](#b01) · P0 · M · requiere A02
+- [ ] [B02 · Recuperarse de un socket que nunca entrega datos](#b02) · P0 · M · requiere B01
+- [ ] [B03 · Unificar el acceso a precios y las reglas de frescura](#b03) · P1 · L · requiere B02
+- [ ] [B04 · Mostrar las pausas por límite y recuperar la cola](#b04) · P1 · M · requiere B01
+- [ ] [B05 · Validar velas y continuar tras páginas vacías](#b05) · P1 · M · requiere A02
+- [ ] [B06 · Actualizar el mínimo de un rango sin repetir las consultas](#b06) · P1 · M · requiere B05
+
+### C · Reportes locales, protección de archivos y fiabilidad (6)
+
+- [ ] [C01 · Limitar la exposición del servidor local y separar las pruebas](#c01) · P0 · M · requiere A01
+- [ ] [C02 · Validar configuraciones antes de tocar la carpeta](#c02) · P0 · M · requiere A02
+- [ ] [C03 · Confirmar reemplazo y protegerse de pestañas desactualizadas](#c03) · P0 · M · requiere C02
+- [ ] [C04 · Evitar que dos procesos se interrumpan mutuamente](#c04) · P0 · L · requiere C01, C03
+- [ ] [C05 · Corregir el estado del progreso por activo](#c05) · P1 · M · requiere C02
+- [ ] [C06 · Reducir sondeos y lecturas repetidas de estado](#c06) · P2 · M · requiere C04, C05
+
+### D · Alertas, ritmo y estabilidad de las filas (6)
+
+- [ ] [D01 · Aplicar el silencio global a todos los emisores](#d01) · P0 · M · requiere A02
+- [ ] [D02 · Separar las alarmas de Ritmos y Oportunidades](#d02) · P1 · S · requiere D01
+- [ ] [D03 · Separar el minuto cerrado del movimiento observado](#d03) · P0 · M · requiere B01, D01
+- [ ] [D04 · Impedir que la fila se mueva mientras se interactúa](#d04) · P1 · S · requiere A01
+- [ ] [D05 · Unificar historial sin perder el origen del aviso](#d05) · P2 · M · requiere D01, D03
+- [ ] [D06 · Alinear las ventanas de inusuales y los textos de ayuda](#d06) · P1 · M · requiere D03
+
+### E · Diseño y experiencia de uso (10)
+
+- [ ] [E01 · Contener el ancho de tablas sin perder el desplazamiento vertical](#e01) · P1 · S · requiere A01
+- [ ] [E02 · Establecer una escala visual compartida](#e02) · P1 · M · requiere E01
+- [ ] [E03 · Comprimir navegación y hacer identificable la pantalla activa](#e03) · P1 · M · requiere E02, A04
+- [ ] [E04 · Compactar el resumen y los monitores globales](#e04) · P1 · M · requiere E03, D01
+- [ ] [E05 · Separar filtros, columnas y reglas de alarma](#e05) · P1 · M · requiere E04
+- [ ] [E06 · Dar prioridad a las columnas que permiten interpretar una fila](#e06) · P1 · M · requiere E01, E05, D04
+- [ ] [E07 · Hacer que la vista móvil conserve las funciones de la tabla](#e07) · P1 · L · requiere E06, H05
+- [ ] [E08 · Corregir la cabecera fija y la navegación por teclado](#e08) · P1 · M · requiere E01, E06
+- [ ] [E09 · Compartir el manejo de diálogos y paneles laterales](#e09) · P1 · M · requiere E02
+- [ ] [E10 · Estandarizar estados vacíos, carga y accesibilidad](#e10) · P1 · M · requiere E02, B03
+
+### F · Arquitectura, estado y rendimiento (7)
+
+- [ ] [F01 · Representar la navegación con un solo destino activo](#f01) · P1 · M · requiere A04, D04
+- [ ] [F02 · Extraer responsabilidades de App sin duplicar estado](#f02) · P2 · L · requiere F01, D01
+- [ ] [F03 · Medir carga, interacciones y consumo antes de optimizar](#f03) · P1 · M · requiere A04
+- [ ] [F04 · Cargar bajo demanda las pantallas pesadas](#f04) · P2 · M · requiere F01, F03
+- [ ] [F05 · Calcular solo las series y períodos necesarios](#f05) · P2 · L · requiere B03, F03
+- [ ] [F06 · Separar los relojes de interfaz del cálculo por símbolo](#f06) · P2 · L · requiere F03, D03, F05
+- [ ] [F07 · Controlar memoria, restauración e invalidación de cachés](#f07) · P2 · M · requiere F03, B05
+
+### G · Mejoras específicas por módulo (8)
+
+- [ ] [G01 · Hacer explicables los cinco módulos del escáner](#g01) · P1 · M · requiere E05, D06
+- [ ] [G02 · Hacer legibles bStocks y Mi seguimiento](#g02) · P1 · M · requiere E01, B03
+- [ ] [G03 · Simplificar Mercados abiertos y conservar los horarios](#g03) · P1 · L · requiere E04, A04
+- [ ] [G04 · Hacer explícita la cobertura de Premarket, Apertura y Asia](#g04) · P1 · M · requiere G03, D01
+- [ ] [G05 · Asegurar fechas, muestras y filtros de Custom-date](#g05) · P1 · M · requiere G03
+- [ ] [G06 · Compartir controles entre Subidas grandes y Caídas grandes](#g06) · P2 · M · requiere B04, E02
+- [ ] [G07 · Ordenar el formulario y las descargas de históricos](#g07) · P1 · M · requiere C03, C05, E09
+- [ ] [G08 · Clarificar simulador, registro y resultados de señales](#g08) · P2 · M · requiere E09
+
+### H · Persistencia, exportaciones y mantenimiento (6)
+
+- [ ] [H01 · Validar y versionar las preferencias del navegador](#h01) · P1 · M · requiere A02, D02
+- [ ] [H02 · Sincronizar decisiones en varias pestañas](#h02) · P2 · M · requiere H01, D01
+- [ ] [H03 · Separar el núcleo de reportes del generador de Markdown](#h03) · P2 · L · requiere C05, C06
+- [ ] [H04 · Reducir deuda de TypeScript y componentes antiguos](#h04) · P2 · M · requiere A02
+- [ ] [H05 · Exportar según el modelo de filas y columnas](#h05) · P1 · M · requiere E06
+- [ ] [H06 · Añadir controles automáticos de calidad y entrega](#h06) · P2 · M · requiere A02, I04
+
+### I · Resolver los 20 fallos de navegador y prevenir regresiones (4)
+
+- [ ] [I01 · Corregir las pruebas de navegación y el aislamiento de datos](#i01) · P0 · M · requiere A01
+- [x] [I02 · Evitar que una prueba de descarga agote la memoria](#i02) · P0 · S · requiere A01
+- [ ] [I03 · Reconciliar los contratos del escáner y sus pruebas](#i03) · P1 · L · requiere D01, D03, D04, E01, I02
+- [ ] [I04 · Verificar el conjunto y documentar la entrega](#i04) · P1 · M · requiere I01, I02, I03, B02, C04
+
+### J · Ampliaciones opcionales de producto (5)
+
+- [ ] [J01 · Recuperar el precio objetivo manual](#j01) · P3 · L · requiere B03, D01, E06, H01
+- [ ] [J02 · Guardar vistas y abrir enlaces internos](#j02) · P3 · M · requiere F01, H01, E05
+- [ ] [J03 · Ofrecer copia de seguridad de preferencias con vista previa](#j03) · P3 · M · requiere H01
+- [ ] [J04 · Comparar activos y consultar su evolución sin cambiar de pantalla](#j04) · P3 · M · requiere G01, E09, F03
+- [ ] [J05 · Evaluar virtualización y cálculo en segundo plano solo con evidencia](#j05) · P3 · L · requiere F06, F07, H05
+
+<a id="bitacora"></a>
+## Bitácora de implementación
+
+**Recuento automático en PowerShell**. Ejecutar desde la raíz después de marcar las casillas. La última línea cuenta solo las ampliaciones opcionales.
+
+~~~powershell
+$lineas = Get-Content -LiteralPath 'docs/PLAN_MEJORAS.md' -Encoding utf8
+$casillas = @($lineas | Where-Object { $_ -match '^- \[[ xX]\] \[[A-J]\d{2} · ' })
+foreach ($nivel in 'P0','P1','P2','P3') {
+  $grupo = @($casillas | Where-Object { $_ -match " · $nivel · " })
+  $hechas = @($grupo | Where-Object { $_ -match '^- \[[xX]\]' })
+  "$nivel  $($hechas.Count) / $($grupo.Count)"
+}
+~~~
+
+Marcar la casilla del tablero solo al verificar una ficha. Usar esta tabla para el estado intermedio y el historial. El progreso es el número de casillas marcadas de las etapas elegidas dividido por su total. Contar las optativas aparte. No mantener un segundo porcentaje manual.
+
+| Fecha | ID | Estado | Archivos y paso terminado | Prueba y evidencia | Próximo paso o bloqueo |
+|---|---|---|---|---|---|
+| 2026-12-28 | Diagnóstico | LISTO | Inspección y mediciones, sin modificar la app | Ver «Diagnóstico reproducible» | A01 |
+| 2026-12-28 | I01 | EN CURSO | Revisando `bounceDate.spec.ts`, `cryptoUniverse.spec.ts` y los controles bStocks y caída rápida de `scanner.spec.ts` | — | I01 |\n| 2026-12-28 | A04 | HECHA | Extraídos `rawCandles`, `fixture` y `observeAudio` a `tests/browser/fixtures/scanner.ts` (mismos datos); nuevas opciones `clock`, `pairCount`, `catalog`, `delay`, `failEndpoints`, respuesta explícita a `/ticker/bookTicker`, registro de `unexpectedRequests`, `klines` y sockets (`opened/closed/active/urls`); `pageerror` en `errors`. Creados `tests/browser/fixtures/navigation.ts` (`openModule(page,nombre)` por rol y nombre accesible, sin `nth` ni clases) y `tests/browser/layout.spec.ts` (360/390/768/1440 con reloj fijo, adjuntos JSON por ancho y prueba de determinismo con dos páginas) | T: `npm run lint` OK. V: tras extraer, 2 pruebas originales de `scanner.spec.ts` pasan (7,1 s y 6,8 s); `layout.spec.ts`: 5/5 en 41,5 s (4 anchos + determinismo; mismas filas, orden y estado en dos ejecuciones). | B01 |
+| 2026-12-28 | I02 | HECHA | `tests/browser/scanner.spec.ts`: fixture de velas limitada a 1.000 por respuesta, modo rango solo con `startTime` y `endTime` finitos (si faltan, últimas N), rechazo de fechas/limit no finitos, registro de símbolo/intervalo/inicio/fin/limit/cantidad en `klines`, conteo de repetidas por clave con diagnóstico legible al superar 10; ruta COINBUSDT 1m de `custom-date Markdown` corregida (antes `startTime` ausente se convertía en 0 y generaba ~30 millones de velas); capturas y adjuntos con `testInfo.outputPath` en `scanner.spec.ts` (bottoms, unusual) y `largeCandles.spec.ts` | T: `npm run lint` OK. V: `-g "custom-date Markdown"` 1/1 (6,1 s); `scanner.spec.ts -g "custom-date" --repeat-each=3` 12/12 en 1,3 min (Markdown 3 veces sin OOM); `largeCandles.spec.ts` 1/1 (9,8 s). | A04 |
+| 2026-12-28 | A02 | HECHA | `scripts/test.mjs` descubre `tests/*.test.ts` con `readdirSync` (sin `tests/browser`), ordena y ejecuta `spawnSync(process.execPath,['--import','tsx','--test',...files],{stdio:'inherit',shell:false})`; `package.json` usa `"test":"node scripts/test.mjs"` y conserva `test:ui` | U: `npm test` 254/254, 25 archivos, exit 0. Con `tests/discovery.test.ts` temporal: 255/255, exit 0; con aserción fallida: 254/255, fallo 1, exit 1; retirado el archivo: 254/254, 25 archivos, exit 0 | I02 |
+| 2026-12-28 | A01 | HECHA | `vite.config.ts` omite `historicalReportsPlugin()` con `SCANNER_UI_TEST=1`; `server/privatePaths.ts` bloquea `reportes_historicos`, `.review`, `test-results`, `playwright-report` y `.kilo` antes de los estáticos en dev y preview; `playwright.config.ts` usa `localhost:3000 --strictPort`, `reuseExistingServer:false` y pasa `SCANNER_UI_TEST=1` | T: `npm run lint` OK. U: `npm test` 254/254 en 25 archivos (sin cambios). Lista Playwright: 63 casos en 17 archivos, igual que el diagnóstico. Navegador: Chrome 159.0.8154.113, Node 22.19.0, npm 10.9.3. `reportStorage.spec.ts`: 1/1 en 30,1 s con API simulada; `scanner.spec.ts -g "arrival order"`: falla en la aserción de orden ya diagnosticada (corresponde a D04), no por el entorno. Comprobación con Vite y `SCANNER_UI_TEST=1`: `/api/historical-reports` devuelve HTML (plugin omitido); `/reportes_historicos/...`, `/%72eportes_historicos/...`, `/@fs/.../reportes_historicos/...`, `/.review/` y `/test-results/` devuelven 403 | A02 |
+
+En cada ficha, «salida» es la condición de cierre. Los ejemplos usan datos ficticios. Las cifras de diseño y rendimiento son metas iniciales elegidas para poder evaluar el cambio.
+
+## A. Preparación, pruebas y documentación
+
+<a id="a01"></a>
+### A01 · Aislar el entorno y fijar la línea base
+**P0 · S · Depende de —**
+
+1. Revisar `package.json`, `playwright.config.ts` y `vite.config.ts`. Crear un modo de pruebas de Vite que omita `historicalReportsPlugin()` cuando `process.env.SCANNER_UI_TEST === '1'`. El servidor de Playwright pasa esa variable en `webServer.env`. Mantener la API simulada por `reportStorageFixture.ts` y probar disco desde las pruebas Node con `mkdtemp`.
+2. Conservar el puerto 3000 de pruebas para las referencias actuales. Cambiar `webServer.command` a host `localhost` con `--strictPort` y `reuseExistingServer: false`. Si hay un servidor ajeno en el puerto, fallar indicando conflicto. No cerrar procesos del usuario. Bloquear acceso estático a `reportes_historicos` también en este modo, como en C01.
+3. Ejecutar T, U y la lista de Playwright. Registrar versión de Node y Chrome, minutos, fallos y pruebas lentas. Comparar con el diagnóstico. Ejecutar un caso de escáner y uno de `reportStorage.spec.ts`.
+
+**Salida**. Las pruebas de navegador pueden abrir y cerrar Vite sin leer ni escribir el estado del lote real. Un reporte completado en la prueba es ficticio. Una prueba de disco usa su propio directorio temporal.
+
+<a id="a02"></a>
+### A02 · Incluir automáticamente las pruebas nuevas
+**P0 · S · Depende de —**
+
+1. Crear `scripts/test.mjs`. Usar `readdirSync` de `node:fs` sobre `tests/`, filtrar nombres que terminen en `.test.ts`, ordenar y formar rutas absolutas. No incluir `tests/browser`. Si no se descubre nada, salir con código 1 y mensaje.
+2. Invocar `spawnSync(process.execPath, ['--import','tsx','--test', ...files], {stdio:'inherit', shell:false})`. Propagar `result.error` y `process.exitCode = result.status ?? 1`. Evita que PowerShell interprete el carácter `&` de la ruta.
+3. Cambiar solo `scripts.test` a `node scripts/test.mjs`. Conservar `test:ui` separado. Antes de añadir más pruebas confirmar los 25 archivos y 254 casos de referencia si la copia no cambió.
+
+**Salida U**. Un archivo temporal `tests/discovery.test.ts` con un caso reconocible incrementa el recuento en uno, quitar únicamente esa prueba lo devuelve a la base. Una aserción fallida devuelve código distinto de cero.
+
+<a id="a03"></a>
+### A03 · Corregir el arranque y la descripción de producto
+**P1 · S · Depende de A01, C01**
+
+1. En `README.md` sustituir las instrucciones incompatibles del inicio por una tabla con `dev` y `start` en 3001, `preview` en 3003 tras build, Playwright en 3000 y publicación de `dist/` sin servidor de reportes. Alinear los hosts con C01. Aclarar que `start` ejecuta Vite de desarrollo. Indicar `npm ci` en una copia limpia con lockfile.
+2. Documentar los diez destinos de `ModuleSelector`, la pantalla inicial y las excepciones globales K4. Corregir reglas de bStocks y ritmo, revisar objetivos y orden con D03, D04 y J01. Mantener como «pendiente» una función desconectada.
+3. Revisar `.env.example`, `metadata.json`, `index.html`, `docs/AUDITORIA.md` y `docs/BSTOCKS.md`. Retirar instrucciones obligatorias de Gemini y APP_URL si `rg` confirma que no hay consumidor. Conservar `DISABLE_HMR` y la compatibilidad de AI Studio. No prometer un ZIP distribuido que no se produzca. Enlazar este plan desde el README.
+4. Sustituir `react-example` por `binance-spot-scanner` en manifiesto y metadatos raíz del lockfile si no hay automatizaciones que dependan del nombre. Conservar `private: true` y la versión durante este cambio.
+
+**Salida**. Seguir los comandos en una copia sin variables privadas. Abrir cada URL indicada, verificar el título, la vista inicial y el mensaje del modo estático. Comparar cambios del lockfile para evitar actualizaciones indirectas.
+
+<a id="a04"></a>
+### A04 · Crear datos de prueba reutilizables y medidas de interfaz
+**P1 · M · Depende de A01**
+
+1. Extraer `rawCandles`, `fixture` y el observador de audio de `tests/browser/scanner.spec.ts` a `tests/browser/fixtures/scanner.ts`. Hacer la extracción sin cambiar los datos y ejecutar dos pruebas originales antes de ampliar el contrato en B01. Si B01 se hizo primero, extraer el formato ya actualizado.
+2. Añadir opciones de reloj, número de pares, catálogo, demora controlada, fallo por endpoint y conteo de sockets vivos. Simular fuentes remotas o usar una fuente local estable. Responder explícitamente a `bookTicker`. Capturar `pageerror` y solicitudes inesperadas. No registrar datos privados.
+3. Crear `tests/browser/layout.spec.ts`. Registrar por vista `scrollWidth`, `clientWidth` y `getBoundingClientRect().top + scrollY`. Esperar `Tabla principal` y la fila AAA o un estado vacío deliberado. Recorrer 360, 390, 768 y 1440. Al principio guardar la medición como adjunto de Playwright. Convertir cada meta a aserción al completar su ficha E.
+4. Separar la ruta de navegación de los casos de cálculo. Ejemplo de helper `openModule(page,'Caídas')` que opera sobre «Módulos del escáner» sin depender de `nth(3)` ni de una clase.
+
+Ejemplo para la prueba de ancho. El desplazamiento vertical se suma para obtener una posición de documento estable aunque el clic de Playwright haya desplazado la página.
+
+~~~ts
+const mainTable = page.getByRole('region', {name:'Tabla principal'}).locator('table')
+await expect(mainTable.getByTestId('price').first()).toBeVisible()
+const result = await mainTable.evaluate(table => ({
+  ancho: document.documentElement.scrollWidth,
+  viewport: document.documentElement.clientWidth,
+  inicio: table.getBoundingClientRect().top + window.scrollY
+}))
+expect(result.ancho).toBeLessThanOrEqual(result.viewport + 1)
+// En el escenario anterior a E07 o eligiendo explícitamente Tabla
+expect(result.inicio).toBeLessThan(result.viewport < 1024 ? 780 : 650)
+~~~
+
+**Salida V**. Dos ejecuciones con el mismo reloj y universo producen los mismos símbolos, orden y estado. Los cambios de altura por mensaje o idioma no rompen un test de cálculo.
+
+## B. Precios, calidad y continuidad de datos
+
+<a id="b01"></a>
+### B01 · Migrar el WebSocket al formato vigente de Binance
+**P0 · M · Depende de A02**
+
+**Problema comprobable**. `src/services/marketFeed.ts` usa `!ticker@arr`. El [registro oficial de Binance](https://github.com/binance/binance-spot-api-docs/blob/master/CHANGELOG.md#2026-02-24) anunció su retiro para el 26 de marzo de 2026. Buscar `!ticker@arr` en ese documento si cambia el ancla. El [flujo agregado de minitickers](https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md#all-market-mini-tickers-stream) entrega los símbolos modificados y carece de `P`, `p` y `n`. Cambiar solo la URL dejaría al filtro actual descartando esos eventos. No se verificó aquí una sesión real de mercado.
+
+1. En `tests/market-feed.test.ts` hacer que `FakeSocket` guarde la URL del constructor. Escribir una prueba que exija `wss://data-stream.binance.vision:443/ws/!miniTicker@arr` y envíe exactamente el ejemplo de abajo. Mantener un segundo suscriptor para BBB.
+2. Crear `src/services/marketQuote.ts` con `parseMiniTicker(raw: unknown, now: number)`. Validar el tipo de evento, símbolo no vacío, números finitos sin aceptar cadenas vacías, precios positivos, `low <= close <= high`, volúmenes válidos y hora razonable. Aplicar el mismo criterio temporal de aceptación que `accept`. Para cálculos de alertas respetar sus límites más estrictos.
+3. Convertir `E` al tiempo de la muestra, `o/c/h/l` a apertura, último, máximo y mínimo, `q/v` a volúmenes cotizado y base. Derivar `priceChange = c - o` y `priceChangePercent = (c / o - 1) * 100`. Mantener los tipos de cadena de `BinanceTicker` donde corresponda. Evitar redondear antes de comparar. No sobrescribir `count` con `undefined`, conservar el dato REST con su procedencia. Nunca crear una fila negociable si el símbolo no está verificado.
+4. En `MarketFeed.start` reemplazar la URL y transformar cada elemento por separado. Conservar `subscribe`, `snapshot` y la política de una conexión por pestaña. Un elemento inválido no descarta el resto. Un evento que omite BBB mantiene su cotización con la hora original.
+5. Actualizar `update` y `updateOther` en la fixture de Playwright. Si un test pide precio 99 y cambio −10 %, generar apertura 110 mediante `price / (1 + change / 100)`. Rechazar configuraciones imposibles como −100 %. Ajustar máximo y mínimo para incluir la apertura. Evitar rellenar `P` manualmente. Revisar todas las llamadas que envían eventos simulados.
+
+~~~json
+[{"e":"24hrMiniTicker","E":1797019810000,"s":"AAAUSDT","o":"100","c":"105","h":"110","l":"90","v":"10","q":"1000"}]
+~~~
+
+**Salida U + V**. Con reloj igual a E se observa 105, +5 %, cambio 5, volumen USDT 1000. Otro mensaje con `o:"0"` se descarta. REST con timestamp anterior no revierte el valor. Queda un solo socket hasta salir el último suscriptor. Ejecutar `market-feed.test.ts`, `market-service.test.ts` y `scanner.spec.ts`. Como comprobación independiente y si hay red autorizada, observar en DevTools un mensaje válido del canal público y una actualización en pantalla. Anotar «solo simulación» si no hay conexión.
+
+<a id="b02"></a>
+### B02 · Recuperarse de un socket que nunca entrega datos
+**P0 · M · Depende de B01**
+
+1. En `MarketFeed` registrar `connectedAt`, `lastValidMessageAt`, contador de intentos y generación del socket. El cierre actual por inactividad requiere un primer mensaje. Cubrir también conexión abierta que solo entrega JSON inválido o queda muda.
+2. Usar un vigilante independiente del ciclo REST. Propuesta de 30 s sin datos válidos desde apertura y límite separado para conexión pendiente. Reconectar con espera progresiva de 1, 2, 4, 8, 16 y hasta 30 s con pequeña variación inyectable. Reiniciar tras datos válidos. Atender `serverShutdown` si llega, según la [documentación de streams](https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md#general-wss-information).
+3. Ignorar callbacks si el socket ya fue sustituido. Al salir el último suscriptor, abortar solicitudes, desregistrar callbacks y cancelar vigilante y reintento. Una excepción síncrona de `new WebSocket` debe permitir iniciar REST.
+4. Exponer estado del transporte separado de la frescura de cada símbolo. Ejemplos «Conectando», «En vivo», «Respaldo REST · último dato hace 8 s», «Reconectando en 4 s», «Sin datos recientes». No mostrar «En vivo» solo por abrir el socket. Un evento de otro par no rejuvenece la fila actual.
+
+**Salida U + V**. Con temporizadores simulados cubrir silencio inicial, mensaje corrupto, cierre duplicado, reconexión, evento tardío del socket viejo y desmontaje en StrictMode. Siempre como máximo un reintento y una conexión activa. El precio conserva su hora al reconectar.
+
+<a id="b03"></a>
+### B03 · Unificar el acceso a precios y las reglas de frescura
+**P1 · L · Depende de B02**
+
+1. Inventariar `MarketFeed.poll`, el poll de `useMarketScanner`, `MarketOverview`, `marketClient.scan` y `useOpenMarketData`. Hay temporizadores distintos con caché compartida. Contar llamadas físicas y lógicas antes de eliminar alguna.
+2. Separar una cotización mínima válida para consultar precio de un ticker completo apto para análisis. Centralizar validadores en `marketQuote.ts`. Mantener REST como fuente de carga inicial de símbolos y campos ausentes. `MarketFeed.snapshot` puede tener precios parciales y no sustituye la validación de `MarketService.tickers`.
+3. Implementar `useMarketQuotes` como adaptador de un almacén estable. Exponer instantánea inicial, cambios por símbolo, estado de red y `refresh` deduplicado. Migrar primero el resumen y después el escáner. Mantener `marketClient.tickers` para usos independientes y el worker. Eliminar un poll solo tras verificar que la nueva fuente cubre altas, retiradas y refresco manual.
+4. Separar `eventAt`, `receivedAt` y `calculatedAt`. Respetar umbrales por función, por ejemplo movimiento observado 15 s, cotización en varios módulos 30 s, ritmo cerrado 120 s y análisis de escáner 180 s. Extraer constantes con nombre por finalidad, sin un TTL universal.
+5. En `MarketService.scan` evitar descargar todos los tickers para cada lote si la misma instantánea verificada ya existe. Pasar por parámetro opcional un índice compatible y usar el camino original cuando no se proporciona.
+
+**Salida U + V**. Con AAA omitida de REST mantener su última hora y dejar de considerarla fresca. Si desaparece de un `exchangeInfo` válido, retirarla del universo. Dos consumidores comparten la petición, uno puede cancelar sin perjudicar al otro. Comparar conteos en 60 s con y sin mensajes.
+
+<a id="b04"></a>
+### B04 · Mostrar las pausas por límite y recuperar la cola
+**P1 · M · Depende de B01**
+
+1. En `src/services/market.ts` el servicio ya interpreta 418/429 y fija `blockedUntil`. Exponer una lectura de estado y un error tipado con `status`, `retryAt` y `kind`. Conservar el mínimo conservador actual de 60 s y respetar un `Retry-After` superior. [Límites oficiales de REST](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#limits).
+2. Devolver datos de caché válidos durante la pausa, con su fecha. Para trabajo que necesite red comprobar la pausa antes de solicitar plaza y también después de adquirirla. Liberar la plaza en `finally`. No contabilizar abortos voluntarios ni llamadas bloqueadas como respuestas físicas fallidas.
+3. En `useMarketScanner`, `useBStocks` y `largeCandles/service.ts` diferenciar cancelación, pausa, error recuperable y respuesta incoherente. Sustituir dependencias del texto de excepción como `isRateLimit`. Detener el ciclo afectado y programar una sola reanudación, cancelable al cambiar de destino.
+4. Mostrar «Binance solicita una pausa · reintento en 01:30» junto al estado de red. Deshabilitar reintentos forzados durante la pausa. Registrar que pestaña y worker tienen presupuestos independientes. No prometer una coordinación que todavía no existe.
+
+**Salida U + V**. Simular 429 con cabecera 90, luego 418 sin cabecera. Cero llamadas físicas antes del instante permitido, una reanudación por ciclo y contador visible. Conservar la reserva de plaza en `RequestScheduler`, incluso al cancelar trabajos de reporte.
+
+<a id="b05"></a>
+### B05 · Validar velas y continuar tras páginas vacías
+**P1 · M · Depende de A02**
+
+1. En `src/utils/analysis.ts` proteger `parseCandles` frente a elementos nulos, campos vacíos o ausentes antes de aplicar `+valor`. Mantener sus validaciones OHLC y de volumen. Añadir una función de validación temporal que reciba el intervalo esperado cuando esté disponible.
+2. En `CandleCache.range` el camino `!page.length` agrega solo lo posterior ya conocido y termina. Probar 1.002 aperturas con las 1.000 primeras vacías y las dos siguientes disponibles. Solicitar el tramo posterior aunque no estuviera en caché. Avanzar siempre a `stop + size` y comprobar el aborto. Mantener la paginación máxima actual.
+3. Devolver únicamente muestras obtenidas, distinguir huecos con cobertura esperada y real. Reintentar huecos en una próxima consulta acotada. Para tramos enormes sin datos, limitar el trabajo por ciclo y devolver estado explícito de cobertura pendiente con cursor, sin un bucle inmediato indefinido.
+4. Conservar que una vela vista abierta deba volver a verificarse cerrada. No persistir segundos en IndexedDB. Rechazar entradas restauradas inválidas con las mismas invariantes de volumen y tiempo que en red.
+
+**Salida U**. Ampliar `tests/candle-cache.test.ts` y `tests/analysis.test.ts`. Página inicial vacía con cola válida, hueco central, duplicado, cierre inválido, cero de volumen legítimo, `null` y cancelación. Un hueco impide indicar cobertura completa o generar una señal que requiere continuidad.
+
+<a id="b06"></a>
+### B06 · Actualizar el mínimo de un rango sin repetir las consultas
+**P1 · M · Depende de B05**
+
+1. Revisar `src/utils/customRange.ts` y `CustomRangeControl.tsx`. Actualmente el efecto lee `prices` en el momento de descargar, guarda la distancia y depende de `symbols.join(',')`. Un precio nuevo puede dejar una distancia antigua y reordenar filas puede reiniciar la descarga.
+2. Guardar solo `{low, at, start, end, coverage}` por símbolo y selección aplicada. Derivar la distancia en `useMemo` a partir del precio actual. Separar borrador y selección aplicada mediante `revision`. Formar la clave con símbolos únicos ordenados. Conservar los ya resueltos si solo se agrega un símbolo.
+3. Etiquetar el huso horario del control. Propuesta de unificarlo con Chile mediante `chileDate`, `validChileLocal` y `chileToUtc`. No reinterpretar una preferencia antigua sin versión. Definir intervalo semiabierto [inicio, fin) y admitir solo horas alineadas con 5 min si se ofrecen velas completas de 5 min. Explicar el ajuste y no redondear sin avisar.
+4. Llevar `correctos`, `parciales` y `fallidos`. Ignorar respuestas de revisiones pasadas y dejar reintentar los fallidos. Verificar continuidad entre primera y última vela cerrada.
+
+**Salida U + V**. Mínimo 80 y precio 100 dan +25 %. Al llegar 104 dan +30 % sin otra consulta. Invertir el orden tampoco genera red adicional. Un rango inválido no muestra la lectura del rango anterior. Repetir en Caídas y Mi seguimiento.
+
+## C. Reportes locales, protección de archivos y fiabilidad
+
+<a id="c01"></a>
+### C01 · Limitar la exposición del servidor local y separar las pruebas
+**P0 · M · Depende de A01**
+
+1. `package.json` usa `--host 0.0.0.0` en dev, start y preview. La [configuración de Vite](https://vite.dev/config/server-options.html#server-host) indica que escucha en todas las interfaces. Proponer `--host localhost` por defecto y mantener los puertos. Si el usuario necesita AI Studio o acceso remoto, definir un modo explícito y documentado sin almacenamiento local expuesto. No activar acceso de red implícito.
+2. En `server/historicalApi.ts` conservar `X-Report-Storage`. Validar método y ruta exactos, host local permitido y, para peticiones de navegador que modifican datos, origen coincidente en esquema, host y puerto. Rechazar origen nulo o mal formado con 403 controlado. Decidir y probar cómo se identifica el cliente local sin Origin antes de endurecer ese caso. Aplicar control también a las lecturas y descargas. No confiar en cabeceras reenviadas arbitrarias.
+3. En `vite.config.ts` conservar las exclusiones de archivos sensibles de Vite y añadir `reportes_historicos`, `.review` y resultados privados al bloqueo de servicio estático. El actual `watch.ignored` controla observación de archivos. Implementar una comprobación específica de rutas de reportes antes de los manejadores estáticos tanto en dev como en preview. Los archivos solo se descargan por la API verificada. Usar un directorio ficticio en la prueba.
+4. Devolver en la API una ubicación relativa como `reportes_historicos/actual` y errores públicos estables. No incluir la ruta absoluta del usuario en UI, descargas ni registros compartidos. Conservar información diagnóstica local sin los contenidos del lote.
+
+**Salida R**. La interfaz local carga y descarga un lote simulado. Origen ajeno, ruta no reconocida o carpeta de trabajo solicitada como asset no devuelven datos. Servir un `dist/` estático mantiene las otras vistas. Confirmar que `localhost` conserva el acceso a preferencias guardadas en ese mismo origen.
+
+<a id="c02"></a>
+### C02 · Validar configuraciones antes de tocar la carpeta
+**P0 · M · Depende de A02**
+
+1. `server/historicalApi.ts` ya limita el cuerpo a 1 MiB y comprueba varios campos. Cambiar `input(value:any)` por un analizador desde `unknown` que construya un objeto nuevo con las propiedades permitidas. Crear `src/historical/validateConfig.ts` compartido y sin imports de Node.
+2. Validar fecha ISO real con ida y vuelta de año, mes y día. Ejemplos 2026-02-29 y 2026-04-31 deben rechazarse, 2028-02-29 debe aceptarse. Validar `start <= end` cuando se usa el rango. Reutilizar `validChileLocal`, `bstocksReportWindows`, `validateReportSeconds`, `reportParts` y validaciones ya existentes sin introducir ciclos de imports. Validar cada objeto de horarios, filtros de días, booleanos y horas enteras 1–24 donde correspondan. Leer el formato anterior mediante `currentReportConfig`.
+3. Normalizar símbolos una vez, quitar repetidos manteniendo orden y mostrar qué entradas son inválidas. Evitar que borrar puntuación convierta dos símbolos distintos en uno. Revisar `catalog.assets` con las reglas de `bstocks/catalog.ts`. Conservar verificación real de disponibilidad Spot en el worker.
+4. Estimar activos × ventanas × muestras antes de expandir una lista de fechas muy grande. Mostrar advertencia y alternativa de reducir rango o usar bloques. Mantener los periodos largos válidos mediante iteración por lotes. Devolver errores de campo y HTTP 413 para cuerpo excesivo, 400 para configuración, 409 para conflicto, 500 para fallo interno.
+
+**Salida R**. Enviar cada dato inválido contra una raíz de prueba con lote ya guardado. `begin` y `launch` no se invocan y el ID anterior se conserva. Un horario 22:30–05:00 termina al día siguiente. Un error de un campo no borra el resto del formulario.
+
+<a id="c03"></a>
+### C03 · Confirmar reemplazo y protegerse de pestañas desactualizadas
+**P0 · M · Depende de C02**
+
+1. `HistoricalReportsModule.tsx` muestra una advertencia, pero `generate` inicia el reemplazo al pulsar Generar. Si el lote previo contiene archivos finalizados, abrir una confirmación con fecha, cantidad y tamaño. Ejemplo «Se reemplazarán 8 archivos del lote del 12/12. Descárgalos antes si quieres conservarlos». Acciones «Descargar ZIP», «Volver» y «Reemplazar y generar». Foco inicial en Volver.
+2. En `storageClient.ts` enviar `expectedBatchId: string | null` junto con el inicio. Enviar el ID del lote al cancelar. Actualizar los dos fixtures de reportes, `tests/report-storage.test.ts` y consumidores en la misma ficha. El primer lote usa `null` explícito. No reiniciar automáticamente tras un conflicto.
+3. Dentro de la sección protegida por `starting` en `createHistoricalApi` comparar el ID previsto con el almacenado justo antes de `begin`. Comprobar también al crear la marca de cancelación y excluir el reemplazo mientras se escribe esa marca. Para operación desactualizada devolver 409, refrescar estado y conservar el borrador.
+4. Rechazar doble clic mientras se envía la solicitud. Si falta conocer el estado de la carpeta, desactivar Generar hasta leerlo o resolver el error. Una cancelación del diálogo no debe enviar POST.
+
+**Salida R**. Dos pestañas ven A, una publica B y la otra intenta reemplazar o cancelar A. B permanece intacto. Probar primer lote, descarga concurrente, cancelar diálogo, Escape, reemplazo confirmado y fallo de inicio. Descarga de A al comenzar B debe ser coherente o dar 409.
+
+<a id="c04"></a>
+### C04 · Evitar que dos procesos se interrumpan mutuamente
+**P0 · L · Depende de C01, C03**
+
+1. `createHistoricalApi` llama a `store.interrupt()` al inicializar y al cerrar. `task`, `starting` y `readers` son locales a un proceso. Reproducir con dos instancias de `createHistoricalApi` sobre la misma raíz temporal y un worker falso de larga duración. La segunda no debe declarar interrumpido el lote activo.
+2. Diseñar un propietario exclusivo por raíz. Por ejemplo, archivo de bloqueo creado de forma exclusiva al tomar posesión, con UUID del propietario, PID y fecha. Mantenerlo mientras la API permita mutaciones y descargas. Solo el dueño recupera, inicia, cancela y libera. Segunda instancia en estado «Carpeta en uso por otro servidor» sin mutaciones ni streams propios. Permitir que intente adquirir al reabrir la vista.
+3. Comprobar propiedad antes de liberar. Nunca decidir que el propietario murió solo por antigüedad. Si la verificación es incierta, dejar el lote intacto y explicar la recuperación manual. Probar caída del dueño con simulación de proceso inexistente y adquisición exclusiva durante recuperación.
+4. Serializar la salida del worker y `interrupt(expectedId)` antes de permitir otro inicio. Al cerrar, esperar tareas de publicación pendientes. Revisar el intercambio de `.nuevo-`, `actual` y `.anterior-`. Conservar una recuperación determinista si falla un rename o falla el lanzamiento. No limpiar una carpeta ajena ni un respaldo ambiguo.
+
+**Salida R**. Dos servidores, reinicio de uno, cierre durante escritura y caída entre rename y registro. Un lote activo conserva su estado y los finales recuperables siguen disponibles. `.parcial` nunca se publica. Hacer cada caso con directorios temporales independientes.
+
+<a id="c05"></a>
+### C05 · Corregir el estado del progreso por activo
+**P1 · M · Depende de C02**
+
+1. En `server/historicalRunner.ts` el total inicial proviene de todo el plan. Con `allAssets`, los símbolos no permitidos se filtran antes de procesarlos. Conservarlos como omitidos con motivo y contabilizarlos en el resumen, sin generar una fila de precios ficticia.
+2. Separar unidades de trabajo de archivos. Un símbolo en un trabajo lógico cuenta una vez aunque esté en tres partes. Definir `done = procesados + omitidos + fallidos terminales` y total sobre trabajos originales. Conservar datos de progreso anteriores al leer v1. Si se amplía el contrato, añadir propiedades opcionales y valores por defecto.
+3. Distinguir cancelación, fallo de disco y fallo del proveedor. Un `controller.abort(error)` por error de persistencia no debe mostrarse como «Cancelado por el usuario». Conservar avisos de `streamHistoricalJob` cuando se distribuye el activo entre partes.
+4. Mostrar «8/10 activos · 2 omitidos · 3 archivos guardados» con desglose que identifique si 8 corresponde a procesados o resueltos. Al terminar, por ejemplo, «10/10 resueltos · 8 procesados · 2 omitidos». En cancelaciones mostrar el parcial real.
+
+**Salida R**. Simular dos pares permitidos y uno ausente, fallo de escritura, cancelación y reparto pequeño forzado por `byteLimit`. En lote terminal normal el progreso llega a su total y los activos omitidos son localizables.
+
+<a id="c06"></a>
+### C06 · Reducir sondeos y lecturas repetidas de estado
+**P2 · M · Depende de C04, C05**
+
+1. `HistoricalReportsModule` consulta cada 1500 ms incluso tras terminar. Mantener el periodo en ejecución, espaciar a 30 s en reposo, pausar lecturas en pestaña oculta y consultar al recuperar foco o pulsar «Actualizar estado». No detener el worker. Separar error de lectura de error del formulario. Limpiar solo el primero tras recuperar conexión.
+2. Si servidor estático devuelve HTML, mostrar «Guardar en carpeta requiere el servidor local» y botón «Volver a comprobar». Evitar un bucle de fallos. Conservar `sequence`, `mutation` y cancelación para que una respuesta vieja no reemplace a una nueva.
+3. En `historicalApi.ts` la preparación del ZIP llama a `store.file` por archivo y cada llamada relee el lote. Crear `resolveSavedFile(batch,job)` que reutilice la instantánea inicial y mantenga `lstat`, nombre base válido, extensión, tamaño y rechazo de enlaces. Mantener los límites y la transmisión por partes de `reportZip.ts`.
+4. Medir el coste de serializar el estado en `historicalRunner.persist`. Agrupar solo cambios de progreso secundarios. Conservar las escrituras que protegen creación, cierre, rename, publicación y terminación. Revisar cuántos accesos al indicador de cancelación ocurren por fila antes de optimizar.
+
+**Salida R**. En un minuto inactivo, como máximo tres GET con la pestaña visible sin intervenciones. Para 100 partes leer el estado una vez al preparar el ZIP, validar los 100 archivos y descargar los existentes al inicio. Interrumpir una descarga libera `readers`.
+
+## D. Alertas, ritmo y estabilidad de las filas
+
+<a id="d01"></a>
+### D01 · Aplicar el silencio global a todos los emisores
+**P0 · M · Depende de A02**
+
+1. En `App.tsx`, `onRapidDrop` y `onRapidRise` comprueban `muteAll` para el audio, pero las llamadas de notificación solo comprueban `browserPushEnabled`. `OpenMarketsDashboard.emitAlert` controla audio con ajustes propios. Inventariar también `riskAlarm`, `specialAlarm`, `LowBreakPanel`, Premarket y los tres detectores del escáner.
+2. Crear `src/utils/alertPolicy.ts` con una función pura `deliveryFor(event, settings, now, lastSoundAt)` que devuelva `{record, visual, audio, notification, vibration, suppressedBy}`. La familia decide si existe evento. La política decide sus canales. Inyectar un emisor en Mercados abiertos para conservar su volumen, controles y estado de desbloqueo respetando el silencio global.
+3. Compartir el instante del último sonido automático. Conservar el límite general de un sonido cada 10 s y los enfriamientos propios por símbolo y criterio. Agrupar motivos simultáneos de la misma moneda. Priorizar confirmación habilitada. Mantener pruebas de sonido explícitas separadas y avisar al usuario de su carácter manual.
+4. Añadir `aria-pressed` y nombre dinámico «Silenciar todas las alertas» / «Reactivar alertas». Al silenciar detener sonido en curso y vibración si procede. No solicitar permisos al iniciar. Si se deniegan, conservar el aviso visual.
+
+| Situación | Historial de eventos detectados | Sonido automático | Notificación y vibración |
+|---|---|---|---|
+| Silencio global | Conservar | Nunca | Nunca |
+| Solo audio desactivado | Conservar | Nunca | Según permiso y ajustes |
+| Permiso denegado | Conservar | Según ajustes | Nunca |
+| Evento válido en pausa de sonido | Conservar | Esperar al próximo evento apto | Según la política de su familia |
+| Dato caducado sin evento válido | No inventar evento | Nunca | Nunca |
+
+**Salida U + V**. Crear `tests/alert-policy.test.ts` y `tests/browser/alertPolicy.spec.ts`. Contar invocaciones simuladas de audio, `Notification` y `vibrate` en cada rama. Simular una caída rápida y una alerta de apertura bajo silencio, reactivar y confirmar que no se reproduce una cola de avisos viejos.
+
+<a id="d02"></a>
+### D02 · Separar las alarmas de Ritmos y Oportunidades
+**P1 · S · Depende de D01**
+
+1. `App.tsx` usa `opportunityAlarmEnabled` en las dos claves de `alarms` y en `toggleAlarm`. Añadir `paceAlarmEnabled` a `SoundConfig` en `src/types.ts`. Leer el valor guardado con `saved.paceAlarmEnabled ?? saved.opportunityAlarmEnabled ?? true` antes de combinar los valores iniciales.
+2. Construir una tabla tipada módulo → propiedad. Usarla tanto al leer como al escribir. Conservar las claves de los otros tres módulos y la persistencia de `binance_scanner_sound`. Comprobar cambios desde `ModuleSelector` y ajustes.
+3. Confirmar que la preferencia particular de cada destino no altera `muteAll` y que mostrar un módulo pausado no significa que el detector local esté analizando.
+
+**Salida U + V**. Partir de preferencias antiguas con Oportunidades apagada. Activar solo Ritmos, recargar y verificar `aria-pressed` diferente. Repetir al revés y verificar que los demás módulos conservan sus valores.
+
+<a id="d03"></a>
+### D03 · Separar el minuto cerrado del movimiento observado
+**P0 · M · Depende de B01, D01**
+
+1. `useMarketScanner` actualiza el mapa `paces` con `measurePace`, pero asigna `coin.pace = a?.minutePace`. `MovementAlerts.update` exige dos marcas crecientes, 10 s de persistencia y dato de hasta 15 s. Dos cierres de minuto consecutivos normalmente no cumplen esa combinación durante una evaluación por segundo. Reproducir con reloj controlado.
+2. Mantener `coin.pace` para la lectura de minuto cerrado, clasificación de Ritmos y funciones técnicas que dependen de ella. Añadir `observedPace?: Pace` a `ProcessedCoin` desde `paces.get(raw.symbol)`. Para el detector pasar `liveRows.map(c => ({symbol:c.symbol, pace:c.observedPace}))`. Usar la misma lectura observada en `movementRange`, `movementNet` y la descripción histórica. No pasar memoria visual.
+3. Distinguir los textos «Ritmo · minuto cerrado» y «Movimiento observado · últimos 60 s». Revisar `PaceBadge`, los filtros y `tests/browser/scanner.spec.ts` antes de decidir qué expectativa pertenece a cada lectura. Si se muestra una segunda lectura, ubicarla en el detalle o en el historial.
+4. En `closedMinutePace` revisar por separado `closed.slice(-6)` y la etiqueta de 5 min. Comparar apertura de la primera vela a cierre de la sexta con cierre a cierre de cinco intervalos. Fijar en una prueba la duración y el denominador que usa la eficiencia. Documentar el cálculo existente sin alterar umbrales ni dirección en esta ficha.
+
+**Salida U + V**. Cotizaciones cada 5 s, precio 100 durante 55 s, 100,6 en t=60, 65 y 70. Con otro timestamp válido hay un único aviso al completar 10 s. Sin muestra nueva o con hueco superior al admitido no hay aviso. Probar rearme por debajo de 0,35 % y pausa de 5 min. Un minuto cerrado inalterado no impide la alerta observada.
+
+<a id="d04"></a>
+### D04 · Impedir que la fila se mueva mientras se interactúa
+**P1 · S · Depende de A01**
+
+1. En `App.tsx` se actualiza `pointerInside`, pero se omite en `rowsHeld`. Incluirlo. Mover los eventos al contenedor que engloba las tablas, fuera de `LowColumns` y `CustomRangeControl`. Mantener pausa por foco de teclado, toque y fijación manual. Cubrir `pointercancel` y limpiar interacción transitoria al salir del destino.
+2. Respetar `useTableLayout` y diferenciar orden de llegada de orden por métrica. Propuesta de contrato según el texto actual de la app, ordenar por el valor vivo al no interactuar y mantener posiciones durante la interacción. Documentar que `liveOrder` puede omitir la cadencia de 10 s mencionada en el README. No introducir un cambio de frecuencia como efecto lateral.
+3. Preservar cambios manuales de clave, el contador de salida y la retirada de pares deslistados. Comprobar el caso de inusuales que migran de tabla mientras están fijados. Evitar que una moneda aparezca dos veces.
+
+~~~ts
+const rowsHeld = freezeRows || pointerInside || keyboardInside || market.now < touchUntil
+~~~
+
+**Salida V + U**. Ejecutar `scanner.spec.ts -g "arrival order"` y `tests/tableOrder.test.ts`. Orden BBB, CCC, AAA. Puntero en CCC, su precio baja a 99. El valor cambia, la posición se mantiene y «Filas quietas» es visible. Tras 121 s la fila vencida desaparece al retirar el puntero. Repetir con Tab, toque y «Fijar filas».
+
+<a id="d05"></a>
+### D05 · Unificar historial sin perder el origen del aviso
+**P2 · M · Depende de D01, D03**
+
+1. En `src/types.ts` modelar el evento con `id`, `source`, `symbol`, `observedAt`, `quoteAt` opcional, `reasons[]`, valores al disparar y entrega por canal. Adaptar `AlertTrigger` guardado sin descartar el historial existente. Límites y orden se mantienen en 100 entradas recientes para la lista global.
+2. Registrar alertas de monitores rápidos, mínimos, bStocks, seguimiento y Mercados abiertos en un mismo historial mediante el emisor de D01. Conservar la vista por sesión y su contador de no leídas. Deduplicar por origen, símbolo, episodio y tiempo. No generar un evento histórico nuevo en cada render.
+3. En `AlertHistoryDrawer` mostrar fecha de Chile, módulo, motivo, precio al disparar y precio actual solo si está disponible. Separar «Silenciada», «Sin permiso» y «Solo registro». Filtros por texto y motivo. Al limpiar, confirmar cantidad. Abriendo un evento antiguo de un par ya ausente se muestra su instantánea.
+
+**Salida U + V**. Dos motivos en la misma transición se ven en una entrada con dos etiquetas. El evento conserva el contexto anterior al cambiar precio, filtro o pestaña. Cargar JSON anterior, mal formado y 101 entradas. Se conservan hasta 100 válidas.
+
+<a id="d06"></a>
+### D06 · Alinear las ventanas de inusuales y los textos de ayuda
+**P1 · M · Depende de D03**
+
+1. Trazar qué ventanas produce realmente cada ruta en `unusual.ts`, `watchUnusual.ts`, `unusualMode.ts`, `BStocksModule.tsx` y `useMarketScanner.ts`. La cabecera de `ScannerTable` incluye 1m, mientras la referencia ordinaria viene de velas de 5m. Separar perfiles y no deducir soporte por el texto del botón.
+2. Crear `unusualCapabilities(profile)` que devuelva las ventanas realmente calculadas, el mínimo de muestras y su descripción. Compartir con etiquetas, detalle, alertas y exportaciones. Mantener el estado «Midiendo» para una ventana admitida sin historia suficiente. Si una ruta no calcula 1m, corregir el texto sin inventar un nuevo detector.
+3. En `AlertSettingsModal` explicar que los tres motivos corresponden al escáner y enlazar los controles de monitores independientes. Distinguir «Movimiento observado», «Inusual frente a su historial» y «Caída rápida según tu umbral».
+
+**Salida U + V**. Probar perfiles por tabla, cambio de dirección, modo apagado y ventana sin cobertura. La etiqueta de la alerta coincide con la ventana que realmente la disparó. Desactivar la notificación no oculta la columna.
+
+## E. Diseño y experiencia de uso
+
+### Referencia visual propuesta
+
+Conservar el fondo oscuro y los nombres en español. Dar prioridad al destino, la frescura de los datos y la tabla. El contexto del mercado siempre se puede consultar. Los controles avanzados se abren a petición. Ejemplos ilustrativos, sin cotizaciones reales.
+
+~~~text
+ESCRITORIO 1440 × 900                                    orden de lectura
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ Spot Scanner     ● En vivo · 2 s      Alertas (3)   Sonido activo   Ajustes │
+│ BTC ↓ En baja    bStocks → Mixto       Monitores (2)   Ver rendimiento      │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ Caídas   Subidas   Mínimos   Oportunidades   Ritmos   bStocks   Más (4)     │
+│ Caídas                         8 coincidencias · 2 en salida · 118/120      │
+│ Buscar par…    Caída ≥ 5 %    24 h    Vol. ≥ 500 mil    Filtros (2)        │
+│ [Solo confirmadas ×]  [Estrellas siempre visibles]     Columnas   Alertas   │
+│ Orden de llegada    Fijar filas    Ordenar ahora      Vista    Descargar    │
+├────┬───┬─────────┬─────────────┬───────────┬─────────┬──────────┬────────────┤
+│ Nº │ ★ │ Moneda  │ Precio USDT │ Estado    │ Δ 24 h  │ Fuerza   │ Actualiz.  │
+│  1 │ ☆ │ AAA     │      100,00 │ Esperar   │ −8,00 % │ 62 / 100 │ hace 3 s   │
+└────┴───┴─────────┴─────────────┴───────────┴─────────┴──────────┴────────────┘
+Inusuales fuera del filtro (2)                    Orden propio · Descargar .md
+~~~
+
+~~~text
+MÓVIL 390 × 844
+┌─────────────────────────────────────┐
+│ Spot Scanner       En vivo · 2 s   │
+│ Módulo  Mercados abiertos ▾    🔔  │
+│ BTC ↓     bStocks →    Alertas (2) │
+│ Rebotes ▾           Hora de Chile  │
+│ Hoy · 11:30 → En vivo     Editar   │
+│ [Buscar…             ] [Filtros 2] │
+│ 8 resultados · 42/48 consultados  │
+│ Lista  |  Tabla          Ordenar   │
+├─────────────────────────────────────┤
+│ ☆  AAA/USDT        100,00   +2,1 % │
+│ Rebote 72/100       hace 4 s       │
+│ Mínimo 97,00        Ver detalle  › │
+└─────────────────────────────────────┘
+~~~
+
+«Más» representa un acceso a los demás destinos. En E03 se propone una tira desplazable con selector de todos los módulos, que mantiene un único conjunto de pestañas accesibles. El destino activo debe permanecer visible. Si se habilita J01, el objetivo manual va después de Moneda. Los números y fechas anteriores son ilustrativos.
+
+<a id="e01"></a>
+### E01 · Contener el ancho de tablas sin perder el desplazamiento vertical
+**P1 · S · Depende de A01**
+
+1. En `ScannerTable.tsx` el `div` con `data-testid="table-scroll"` tiene `max-w-full`. Añadir `min-w-0 w-full max-w-full overflow-x-auto`. Aplicar a la tabla de `BStocksModule` en las tres instancias. Revisar ancestros flex/grid de `main` y dar a cada hijo que contiene la tabla `min-w-0`. Mantener ayudas y acciones fuera del desplazamiento horizontal.
+2. Crear `src/components/ui/TableViewport.tsx` si el patrón ya se repite. Permitir nombre específico, región identificable, foco de teclado cuando hay desborde y señal discreta de contenido lateral. Conservar la etiqueta real `table`, su `ref` y todos los test IDs.
+3. No ocultar el desborde en `body` ni aplicar `max-height` al cuerpo de la tabla. Verificar `StickyTableHeaders.horizontalScroller`, el enlace Binance y el desplazamiento de la página con rueda o toque.
+
+~~~tsx
+<div className="min-w-0 w-full max-w-full overflow-x-auto"
+     data-testid="table-scroll" role="region"
+     aria-label="Desplazar columnas de Caídas" tabIndex={0}>
+  <table ref={tableRef} className="w-full text-left text-xs">{/* contenido */}</table>
+</div>
+~~~
+
+**Salida V**. A 360, 390, 768 y 1440 px, `document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`. La región se desplaza hasta la última columna sin desplazar el encabezado global. Probar Caídas, Mínimos, bStocks, ambas tablas de seguimiento y `stickyHeaders.spec.ts`.
+
+<a id="e02"></a>
+### E02 · Establecer una escala visual compartida
+**P1 · M · Depende de E01**
+
+1. `src/index.css` solo importa Tailwind. Crear variables semánticas mediante `@theme` después del import y estilos de base en `@layer base`. Mantener la paleta oscura e introducir un único acento para acciones principales. Mostrar dirección con signo y palabra además de color.
+2. Elegir las fuentes del sistema como base local para quitar la dependencia de Google Fonts en `index.html`. Si se decide conservar las fuentes actuales, conectarlas de verdad a `--font-sans` y `--font-mono`, comprobar su carga y prever fallback. El h1 medido usaba la pila de sistema.
+3. Crear `src/components/ui/Button.tsx` con variantes primary, secondary, danger y ghost, más `Field`, `StatusBadge` y `Panel` solo donde haya duplicación. Propagar atributos nativos, `ref`, `type="button"` por defecto y texto accesible. Migrar primero cabecera y barra de filtros, luego un módulo por iteración.
+
+| Propiedad | Valor inicial propuesto |
+|---|---|
+| Fondo, superficie, elevado | `#020617`, `#0F172A`, `#1E293B` |
+| Texto primario y secundario | `#F1F5F9`, `#CBD5E1` |
+| Acción principal | Fondo `#FBBF24` con texto `#0F172A` |
+| Subida, caída, dato pendiente | `#6EE7B7`, `#FDA4AF`, `#FCD34D` con signo o icono |
+| Tipografía | Título de vista 20/28 semibold, sección 16/24, control 14/20, tabla 13/18, ayuda 12/16. Números tabulares alineados a la derecha |
+| Espacio y forma | Unidad 4 px, separación 8/12/16/24, radios de controles 8 y paneles 12. Márgenes laterales 12 móvil, 24 tableta, 32 escritorio |
+| Interacción | Foco 2 px `#67E8F9` separado 2 px. Objetivo táctil propuesto de 44 px para acciones principales y 36 px en escritorio compacto |
+
+**Salida V**. Una captura de cada variante con hover, foco, deshabilitado y carga. Validar contraste real sobre fondos y transparencias. Los precios dejan de mover columnas al cambiar de dígitos. Ningún contenido esencial queda en texto de 10 px.
+
+<a id="e03"></a>
+### E03 · Comprimir navegación y hacer identificable la pantalla activa
+**P1 · M · Depende de E02, A04**
+
+1. Sustituir las diez tarjetas verticales de `ModuleSelector` por una tira horizontal de botones de 40–44 px con indicación activa, icono y nombre. Mantener los nombres de los diez módulos y las acciones de alarma en una región separada del `tablist`. Evitar botones dentro de botones. Descripción corta solo para el seleccionado.
+2. En escritorio, cuando no entren todos, permitir scroll horizontal en la tira y acceso «Todos los módulos». En móvil mostrar el destino activo y un botón que despliega el listado completo dentro de un panel. Garantizar que solo una representación sea navegable a la vez. Si la vista activa está al final, desplazar únicamente la tira para hacerla visible.
+3. Mantener `aria-label="Módulos del escáner"`, `aria-selected`, `aria-controls`, ID del panel y `aria-labelledby`. Implementar un solo `tabIndex=0`, flechas, Home/End y activación manual con Enter/Espacio para no iniciar una descarga por cada flecha. Usar el [patrón de pestañas de WAI](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/).
+4. Separar título del destino, contador y estado. Añadir acceso «Saltar a resultados» visible al recibir foco. Conservar ajustes del módulo al volver. No introducir persistencia de última pantalla hasta decidir J02.
+
+**Salida V**. Tira de hasta 64 px en escritorio o control móvil cerrado de hasta 64 px. Los diez destinos son alcanzables por teclado y toque. Cambiar el foco no hace peticiones. Elegir un destino cancela el análisis anterior y deja activos solo los servicios previstos en K4.
+
+<a id="e04"></a>
+### E04 · Compactar el resumen y los monitores globales
+**P1 · M · Depende de E03, D01**
+
+1. Extraer la cabecera real de `App.tsx` a `src/components/AppHeader.tsx`. El archivo antiguo `Header.tsx` tiene otra interfaz. No conectarlo sin revisar. Mostrar conexión, última hora válida, silencio, historial y ajustes. Mover simulador, prueba de sonido y rendimiento a «Herramientas» en anchos pequeños.
+2. Mantener `MarketOverview` en una franja con BTC, cesta bStocks, antigüedad y acceso al detalle. Combinar las vistas cerradas de `RapidDropPanel`, `RapidRisePanel` y `LowBreakPanel` en un resumen «Monitores · 3 activos · 2 eventos». Incluir solo monitores aplicables a la vista y permitir expandir por dirección y grupo.
+3. Mantener detectores montados e independientes del plegado, especialmente los efectos de `LowBreakPanel`. Mostrar eventos nuevos en una línea persistente con símbolo, hora, motivo y enlace «Ver evento». Si llegan varios, mostrar el último y el total. Evitar saltos de página y conservar los controles editables.
+4. En vistas solo cripto no mostrar controles de bStocks salvo acceso explícito a configuración global. Indicar la cobertura real. Una alerta guardada no equivale a un monitor actualmente evaluado.
+
+**Salida V**. Sin eventos, cabecera y contexto global en hasta 160 px en escritorio y 224 px en móvil. Un evento con controles cerrados aparece sin abrir el panel ni mover el foco. Comprobar `marketOverview.spec.ts`, `lowBreak.spec.ts` y los casos rápidos de `scanner.spec.ts` ajustando la navegación al panel.
+
+<a id="e05"></a>
+### E05 · Separar filtros, columnas y reglas de alarma
+**P1 · M · Depende de E04**
+
+1. En `FilterControls.tsx` y el bloque posterior a `SignalResults` de `App.tsx` extraer `ScannerToolbar`. Dejar visibles búsqueda, parámetro principal, período, volumen, «Filtros», «Columnas» y «Alertas», agrupando secundarios en móvil. Cada botón indica cantidad de ajustes no predeterminados.
+2. Panel Filtros con grupos «Universo» y «Vista». Universo controla búsqueda, volumen y criterios del módulo. Vista controla velocidad, dirección, confirmadas, estrellas, contexto, recuperación e impulso. Mostrar una etiqueta eliminable por condición activa, con unidad y signo. Mantener el retardo de búsqueda de 350 ms. No retener filas tras cambiar manualmente un filtro.
+3. Panel Columnas con periodos visibles, distancias al mínimo, rango personalizado y densidad. Panel Alertas con activación del módulo, inusuales, confirmaciones, movimiento y pérdida de fuerza. Preservar claves y acciones actuales. Distinguir «Quitar filtros de vista» de «Restaurar criterios del módulo». Ninguna borra estrellas, historial ni alarmas.
+4. Explicar coincidencia «cualquiera de estos periodos» y chips de excepción. Ejemplo «Caída ≥ 5 % en 24 h · volumen ≥ 500.000 USDT · 3 coincidencias + 2 estrellas fuera del filtro». Contar símbolos únicos y separar los retenidos. En búsqueda vacía mantener una forma de limpiar filtros sin reabrir el panel.
+
+**Salida V**. Probar los cinco módulos, una búsqueda sin resultados, un filtro que deje solo favoritos y ocultar todos los porcentajes. Mostrar columnas no cambia filtros ni crea alertas. Asegurar los objetivos de altura de Caídas del diagnóstico.
+
+<a id="e06"></a>
+### E06 · Dar prioridad a las columnas que permiten interpretar una fila
+**P1 · M · Depende de E01, E05, D04**
+
+1. Crear `src/components/scanner/columns.tsx` con descriptores `{id, label, sortField?, visible, render, exportText, align}`. Usarlos para construir encabezado y celda en el mismo orden. Empezar por Nº, estrella, moneda y precio. Migrar las demás en grupos manteniendo los tests de orden. No reconstruir un encabezado a partir del texto del cuerpo.
+2. Vista compacta propuesta, Nº, estrella, moneda, objetivo opcional, precio, estado, principal indicador del módulo, antigüedad y acceso a detalle. Vista completa añade métricas elegidas, inusual, fuerza, ritmo, mínimos, ejecución, entrada e invalidación. Mantener «Rebote desde mínimo ≈15m» al final del formato completo si así lo requieren las pruebas. No retirar columnas que el usuario ya seleccionó.
+3. Alinear importes, porcentajes y cantidades a la derecha. Encabezados con unidad y `aria-sort` solo en la columna ordenada. Usar rótulos «Sin calcular», «Última lectura · 52 s» y «Ya no cumple · 01:14». Evitar fondos saturados en toda la tabla. Para eventos recientes usar banda lateral, icono y motivo.
+4. En anchos suficientes fijar Moneda al borde izquierdo del área desplazable. Calcular el desplazamiento real de la cabecera clonada antes de activar esta regla. Si la columna tapa demasiado espacio en móvil, conservar solo el identificador en la vista de lista.
+
+**Salida U + V**. Igual cantidad de celdas en cada fila y encabezado. Orden de números negativos, cero y ausentes correcto en ambos sentidos. `tableOrder.test.ts`, `tableMarkdown.test.ts`, `scanner.spec.ts` y capturas de ambas densidades. Mantener atajo a la tabla completa.
+
+<a id="e07"></a>
+### E07 · Hacer que la vista móvil conserve las funciones de la tabla
+**P1 · L · Depende de E06, H05**
+
+1. `ScannerTable` dispone de tarjetas con excepción de Mínimos y `FilterControls` presenta el selector en Caídas. Extraer `ScannerListItem`. Ofrecer «Lista / Tabla» en la barra común para los cinco destinos y conservar la elección por módulo. No forzar un cambio de vista durante un redimensionamiento si el usuario ya eligió.
+2. Primera línea con estrella, par, precio y variación. Segunda con estado, antigüedad y métrica principal. Tercera con razón de coincidencia, detalle y alerta si existe. En Mínimos mostrar mínimo y distancia del periodo seleccionado con cobertura válida. En Ritmos mostrar dirección y rango del minuto cerrado. En Oportunidades mostrar motivos. En Subidas conservar acceso a bases y rupturas.
+3. Reutilizar `displayed`, `unusualDisplayed` y las mismas funciones de selección y detalle. Dar a la lista selector de columna y sentido, «Fijar filas», exportación por datos de H05 y acceso a inusuales externos. No montar dos juegos de filas ocultas.
+4. Primera entrega como opción explícita. Tras completar la paridad, usar lista como valor inicial bajo 640 px para nuevos usuarios si el flujo supera las pruebas móviles. Para Mercados abiertos y bStocks usar una fila resumen por símbolo con detalle expandible, manteniendo disponible la tabla.
+
+**Salida V**. A 320 y 390 px se puede marcar, ordenar, inspeccionar, cerrar y volver a la misma fila. El formato de móvil conserva la misma información para decidir si el dato es reciente. El conjunto y orden de símbolos coinciden al pasar de lista a tabla. Sin scroll horizontal en lista.
+
+<a id="e08"></a>
+### E08 · Corregir la cabecera fija y la navegación por teclado
+**P1 · M · Depende de E01, E06**
+
+1. `StickyTableHeaders.tsx` copia el `thead` al `body`. Marcar el contenedor de copia con `aria-hidden="true"`, retirar IDs repetidos y excluir todos sus controles del orden de tabulación. No aplicar `inert` si se necesita conservar clics del puntero. Evitar que el clon adquiera foco al presionar. Redirigir clic exactamente una vez al botón real.
+2. Mantener nombre y `aria-sort` en el encabezado auténtico. Añadir `scope="col"` y nombres únicos, especialmente en ★ y Nº. Restaurar visibilidad del foco real con `scroll-margin-top` al usar teclado y respetar una cabecera global si se vuelve fija.
+3. Limitar observación de mutaciones y mediciones a cambios de estructura y tamaño. Agrupar lecturas de geometría antes de escribir estilos en `requestAnimationFrame`. Medir si merece la pena registrar tablas en vez de recorrer todo `main` por cada movimiento. Limpiar listeners y observers al desmontar.
+
+**Salida V**. Ampliar `stickyHeaders.spec.ts` con dos tablas, pantalla redimensionada, desplazamiento lateral, orden por ratón, navegación con Tab y modal abierto. Un solo control accesible por encabezado. La copia se oculta al terminar la tabla o abrir una capa modal.
+
+<a id="e09"></a>
+### E09 · Compartir el manejo de diálogos y paneles laterales
+**P1 · M · Depende de E02**
+
+1. Crear `src/components/ui/Dialog.tsx` con `<dialog>` y portal, tomando como referencia `LargeCandlesModule` y `LargeDropsModule`. Aceptar título, descripción, devolución de foco, cierre, ancho y acciones. Usar ID único por instancia y `showModal()` solo cuando el diálogo aún no esté abierto.
+2. Seguir el [patrón modal de WAI](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/). Foco inicial en título o primer campo, Tab dentro, Escape para el superior, botón «Cerrar», restauración al disparador si aún existe y, si se eliminó la fila, a resultados. Conservar bloqueo de scroll y restaurarlo incluso en desmontaje.
+3. Migrar en este orden, simulador, ajustes, historial, detalle de moneda, detalles bStocks y Custom-date. Una pieza por cambio. Conservar estados internos cuando se espera reabrir el borrador. Para móvil usar `max-height: 92dvh`, encabezado y pie fijos dentro del panel y cuerpo desplazable.
+4. En `CoinDetailModal` agrupar precio y hora, estado y razones, niveles, periodos y herramientas. Mantener accesibles los cálculos existentes. Al cambiar de símbolo con una petición pendiente, la respuesta del anterior no puede poblar el nuevo.
+
+**Salida V**. Abrir y cerrar cada panel con ratón, teclado y toque. Comprobar Escape, foco, lector de pantalla, scroll del fondo y ancho 360. Abortar descarga de detalle sin interrumpir la vigilancia.
+
+<a id="e10"></a>
+### E10 · Estandarizar estados vacíos, carga y accesibilidad
+**P1 · M · Depende de E02, B03**
+
+1. Crear `AsyncState` con variantes de la tabla inferior. Distinguir carga inicial de actualización. Mantener las filas previas con su hora cuando la actualización falle. Usar `aria-busy` durante operaciones y un único `role="status"` para cambios relevantes, evitando anunciar cada precio y cada segundo.
+2. Añadir etiquetas visibles y `aria-describedby` a entradas de importe, volumen, horas y porcentajes. Validar borrador al confirmar. Admitir borrar el texto sin convertirlo de inmediato en cero. Aceptar punto o coma decimal por una regla consistente, rechazar combinaciones ambiguas y no confundir 2 % con 0,02 %.
+3. Revisar [WCAG 2.2](https://www.w3.org/TR/WCAG22/) para contraste, reflujo, tamaño de objetivos y foco no oculto. Meta AA de 4,5 a 1 para texto normal, 3 a 1 en texto grande y elementos visuales necesarios, considerando excepciones aplicables. Evitar dependencia exclusiva del color y respetar `prefers-reduced-motion`.
+4. Texto coherente en español, aclarar «score» como «puntuación», «spread» como «diferencial de compra y venta» y `Custom-date` como «Fechas personalizadas» con alias transitorio si lo buscan los tests. Mantener nombres técnicos en ayudas y exportaciones compatibles.
+
+| Estado | Ejemplo de texto | Acción |
+|---|---|---|
+| Inicio | Verificando pares Spot… | Indicar progreso si se conoce |
+| Parcial | 83 de 120 analizados · 4 con error | Ver errores y reintentar fallidos |
+| Sin coincidencias | Ningún par cumple estos filtros | Quitar filtros de vista |
+| Sin cobertura | Faltan 3 velas para calcular el mínimo | Ver período y volver a consultar |
+| Datos anteriores | Última lectura válida hace 2 min | Mostrar fecha y reintentar |
+| Red limitada | Reintento disponible en 01:12 | Cuenta atrás sin repetir anuncios |
+| Almacenamiento ausente | El servidor local de reportes no está disponible | Ver instrucciones y comprobar de nuevo |
+
+**Salida V**. Inyectar 503, lista válida vacía, datos incompletos, permiso denegado y carga parcial. Probar teclado completo, zoom 200 %, modo de movimiento reducido y tamaño táctil. Ejecutar auditoría automatizada de accesibilidad si se dispone de ella y registrar las comprobaciones manuales.
+
+## F. Arquitectura, estado y rendimiento
+
+<a id="f01"></a>
+### F01 · Representar la navegación con un solo destino activo
+**P1 · M · Depende de A04, D04**
+
+1. Crear `src/navigation.ts`. Sustituir los booleanos independientes de `App.tsx` por una unión de destinos. Conservar `lastScannerModule` para las estructuras que necesitan recordar la configuración del escáner al salir. Iniciar en `markets` y último escáner `dips`.
+2. Derivar de ese estado las compatibilidades temporales `reportsPageActive`, `largeCandlesActive`, `reportsActive` (agrupa ambas), `marketsActive`, `watchActive` y `bstocksActive`. Sustituir los grupos de cinco setters del selector por `navigate(next)`. Localizar también saltos secundarios como «Buscar subida sostenida».
+3. Encapsular la política en `getScreenCapabilities` con pruebas de tabla. Reiniciar al cambiar únicamente selección temporal, candidatos de alerta incompatibles y pausas transitorias. No borrar configuraciones ni el trabajo del servidor.
+4. Quitar los adaptadores booleanos solo cuando cada consumidor use el contrato nuevo. Evitar cambiar montaje y carga diferida en el mismo paso.
+
+~~~ts
+type Destination =
+  | { kind: 'scanner', module: ScannerModule }
+  | { kind: 'markets' | 'reports' | 'largeCandles' | 'bstocks' | 'watch' }
+
+const initialScreen: Destination = { kind: 'markets' }
+~~~
+
+| Destino | `scanEnabled` | `dataEnabled` de useMarketScanner | Responsable principal |
+|---|---|---|---|
+| Cinco módulos del escáner | Sí | Sí | useMarketScanner |
+| bStocks o seguimiento | No | Sí | useBStocks y cotizaciones compartidas |
+| Mercados abiertos | No | No | Tab activo y sus consumidores de MarketFeed |
+| Reportes y Velas grandes | No | No | Sus tareas explícitas y monitores aplicables |
+
+**Salida F**. Recorrer los diez destinos dos veces, con una descarga demorada. Nunca existen dos pestañas principales seleccionadas. Ningún resultado del anterior sobrescribe el actual. Monitores y lote conservan las excepciones de K4.
+
+<a id="f02"></a>
+### F02 · Extraer responsabilidades de App sin duplicar estado
+**P2 · L · Depende de F01, D01**
+
+Realizar una extracción por sesión. Antes de cada paso, anotar props de entrada, eventos de salida y dependencias de efectos. Mover primero el código intacto, después simplificar. Mantener las llamadas a hooks en orden estable.
+
+| Paso | Crear | Extraer de App | Comprobación específica |
+|---|---|---|---|
+| 1 | `src/hooks/useScannerPreferences.ts` | Configuración inicial, persistencia y migraciones por módulo | Recarga de filtros y columnas |
+| 2 | `src/hooks/useScannerRows.ts` | Coincidencias, universo de alertas, externos, memoria, permanencia y orden. Separar selectores puros en `src/utils/scannerRows.ts` | La unión no duplica símbolos. Los filtros de vista no cambian alertas |
+| 3 | `src/hooks/useRapidMonitors.ts` | Referencias de monitores, temporizador de caducidad, observación por universo | No se recrea un monitor por cambiar volumen de audio |
+| 4 | `src/hooks/useScannerAlerts.ts` | Rastreadores de confirmación, movimiento e inusuales y entrega de D01 | Misma fecha, prioridad y cantidad por motivo |
+| 5 | `src/components/scanner/ScannerWorkspace.tsx` | Barra, progreso y dos tablas | Compartir valores y acciones sin copiar estado |
+| 6 | `src/components/AppDialogs.tsx` | Detalle, ajustes, historial y simulador | Un cambio de destino cierra el detalle obsoleto |
+
+**Salida U + V por paso y F al terminar**. `App` coordina navegación, estado global y composición. Cada valor persistido tiene un solo propietario. No crear un contexto gigante que publique todos los precios al árbol.
+
+<a id="f03"></a>
+### F03 · Medir carga, interacciones y consumo antes de optimizar
+**P1 · M · Depende de A04**
+
+1. Ampliar `PerformanceMetrics` y `PerformancePanel` con consultas físicas por familia, compartidas, errores por tipo, abortos, espera en cola, aciertos de memoria y disco, tamaño de series, duración de ciclo y antigüedad del dato más viejo. Usar `performance.now()` para duraciones y el reloj de mercado para vigencias. Limitar a las últimas 200 duraciones por familia.
+2. Crear un escenario local con 10, 100 y 300 pares sintéticos idénticos entre ejecuciones, 10 % modificados por segundo, 20 marcados como máximo y un corte simulado de 35 s. Sin red real. Registrar inicio frío, recarga caliente, ordenar, escribir en búsqueda, cambiar destino y abrir detalle. Repetir cinco veces por variante en la misma máquina y navegador. Separar runtime de desarrollo de build de producción.
+3. Tomar mediana y p95, sesiones con errores y conteos. Medir escritura hasta el siguiente pintado separada del retardo intencional del filtro. Capturar commits con React Profiler en pruebas o desarrollo y tareas largas con el navegador cuando estén disponibles. No introducir telemetría remota.
+4. Registrar en bitácora `versión | escenario | filas | JS inicial gzip | REST/60 s | render p95 | tareas >50 ms | memoria tras 5 ciclos`. No inventar valores para celdas pendientes.
+
+**Salida**. Se puede repetir el escenario y detectar una suscripción duplicada. Metas de partida con 100 filas, interacción visual p95 ≤100 ms en la máquina de referencia, sin aumento de peticiones a igualdad de acciones, sin crecimiento continuo de listeners ni timers tras recorrer los módulos. Ajustar los presupuestos a la línea medida con justificación.
+
+<a id="f04"></a>
+### F04 · Cargar bajo demanda las pantallas pesadas
+**P2 · M · Depende de F01, F03**
+
+1. En `App.tsx` se importan de forma estática todos los módulos y se renderizan con `active`. Mover a `lazy` primero Reportería y Velas grandes, después bStocks, seguimiento y diálogos pesados. Medir Mercados abiertos por separado porque es el inicio predeterminado.
+2. Declarar los componentes a nivel de módulo y envolver la región activa con `Suspense` y un límite de errores que permita reintentar o recargar. [Carga diferida de React](https://react.dev/reference/react/lazy). Si se renderiza un componente diferido con `active={false}`, igualmente puede descargarse. Condicionar la primera inclusión.
+3. Para vistas que hoy conservan estado oculto, mantener un conjunto de visitadas y pasar `active={false}` tras salir, o subir los borradores antes de desmontar. Mantener separadas las dos instancias de seguimiento. Seguir cancelando trabajo innecesario. Comprobar dependencias estáticas que vuelven a incorporar el código al bundle inicial.
+
+~~~tsx
+const HistoricalReports = lazy(() =>
+  import('./historical/HistoricalReportsModule')
+    .then(m => ({ default: m.HistoricalReportsModule }))
+)
+// Dentro del árbol, con Suspense en el contenedor
+{(reportsPageActive || visited.has('reports')) &&
+  <HistoricalReports active={reportsPageActive} />}
+~~~
+
+**Salida F**. Abrir Rebotes no descarga pantallas de históricos o velas sin visitar. Medir la suma de JS inicial y sus imports, con caché fría y compresión comparable. Meta de reducir 20 % los 230.567 B gzip iniciales, hasta unos 184.454 B. Registrar el dato real aunque no se alcance. Volver desde otro módulo conserva la consulta en edición y no duplica el worker.
+
+<a id="f05"></a>
+### F05 · Calcular solo las series y períodos necesarios
+**P2 · L · Depende de B03, F03**
+
+1. Revisar `needsLong` en `App.tsx`. La primera condición `activeModule === 'bottoms'` ya hace cierta la expresión para Mínimos. `includeLong` en `MarketService.scan` mezcla necesidades de velas horarias y diarias. Introducir `HistoryNeeds = {hourly:boolean, daily:boolean}` y probar la matriz siguiente antes de sustituir ese parámetro.
+2. Mantener 1m y 5m requeridos por ritmo, bases, señales e inusuales. Conservar 1h en los módulos donde se usa para análisis aunque una columna esté oculta. En Mínimos siempre cargar 1d para historia y contexto diario. Pedir además 1h si se elige rango superior a 24 h, métricas 4d/7d/14d o distancias que requieran esa resolución. Revisar `priceRanges` y `rollingLows` antes de quitar una serie.
+3. En otros módulos habilitar 1d solo si hay consumidor, por ejemplo mínimos de 30d o meses. Corregir el chequeo de reutilización del lote en `useMarketScanner` para exigir exclusivamente las series solicitadas. Si una historia es insuficiente indicar esa causa y evitar reintentarla cada segundo.
+4. Ampliar `tests/market-service.test.ts` con conteos por intervalo y `scanner.spec.ts` con controles. Comparar contra la ejecución actual con todas las series activadas.
+
+**Salida U + V**. Mínimos con rango 1h y sin métricas largas evita 1h si ningún consumidor adicional lo requiere. Al elegir 7d lo solicita y el rango queda correcto. Elegir 2d en Caídas no fuerza 370 velas diarias. Señales, mínimos y orden coinciden con el caso de control.
+
+<a id="f06"></a>
+### F06 · Separar los relojes de interfaz del cálculo por símbolo
+**P2 · L · Depende de F03, D03, F05**
+
+1. Perfilar `useMarketScanner`. `now` cambia cada segundo, se reconstruyen mapas de muestras y se recorren tickers con `rollingLows`, `priceRanges` y otros cálculos. Identificar los tres costes dominantes con F03. No eliminar `paces`, que tiene un consumidor explícito tras D03.
+2. Actualizar muestras solo al recibir una marca más reciente. Separar caducidad de muestras de ingreso de datos. Programar actualización de lecturas en cambios de cotización, cierres y límites de frescura. Mantener un reloj pequeño para «hace N s», 120 s de salida y pausas de alertas.
+3. Reutilizar `InputMemo` y `closedCalculation` existentes. Separar extremos de velas cerradas de la distancia al precio en vivo. Invalidar si cambia un elemento histórico, el módulo, la ventana, la cobertura o el límite temporal. Probar que dos velas con el mismo timestamp y distinto valor invalidan la memoria.
+4. Extraer `ScannerRow` y estabilizar props. Si solo cambia el precio de AAA, evitar reemplazar los objetos de las otras 99 filas salvo cambio real de estadística global o vigencia. Crear una sola vez por ciclo índices de estrellas y planes. Medir antes de aplicar `memo`.
+5. Si la pestaña se oculta, reducir únicamente actualizaciones visuales prescindibles. Reconciliar vencimientos al volver. Mantener la vigilancia prometida mientras el navegador lo permita. No reconstruir cruces durante huecos.
+
+**Salida U + V**. `tests/performance.test.ts` y escenario F03 con contadores. Menos cálculos por tick con igual conjunto de eventos, orden y valores de referencia. Probar en los límites de 15, 30, 120 y 180 s sin recibir mensajes.
+
+<a id="f07"></a>
+### F07 · Controlar memoria, restauración e invalidación de cachés
+**P2 · M · Depende de F03, B05**
+
+1. Inventariar mapas de `MarketService`, `CandleCache`, `IndexedCandleStore`, `largeCandles/service.ts`, `useOpenMarketData` y `customForecast.ts`. Registrar tamaño, dueño y política de liberación. Ya hay límites de 400 series / 500.000 entradas en CandleCache, 300.000 velas en IndexedDB y 300 páginas en Velas grandes. No sumar esos valores como un tamaño en bytes.
+2. Centralizar el límite de `histories` también en el retorno temprano que usa solo lecturas compartidas. Para respuestas de klines con TTL cero medir si es útil guardar el JSON crudo después de parsearlo. No eliminar la deduplicación de descargas en curso. Probar memoria al generar varias ventanas de segundos.
+3. En `IndexedCandleStore` aislar fallo de lectura, cuota y versión. Mantener análisis en memoria, mostrar «Caché local no disponible» y exponer «Borrar solo caché de velas» con confirmación y recuento. Coordinar escrituras pendientes, cerrar conexiones y no ejecutar `localStorage.clear()` ni borrar otras bases.
+4. No unificar `historyPage` con `CandleCache` hasta cubrir las resoluciones 3m, 30m y 4h de Velas grandes y verificar sus diferencias de cobertura. Medir primero ahorro y coste de esa migración.
+
+**Salida U + V**. `persistentCache.spec.ts` con recarga, IndexedDB denegado, escritura fallida, límite pequeño, segundos y vela abierta. Una lectura inválida se descarta y se recupera de red. Borrar caché conserva estrellas, horarios, diario, alertas y archivos.
+
+## G. Mejoras específicas por módulo
+
+<a id="g01"></a>
+### G01 · Hacer explicables los cinco módulos del escáner
+**P1 · M · Depende de E05, D06**
+
+1. Extraer de `App.matches` un selector puro por módulo. Devolver `{matches, reasons, excludedBy, missingData}`. Mantener la excepción de estrellas y el universo de inusuales por separado. No ejecutar estos selectores para generar nuevas alertas con datos de memoria visual.
+2. Añadir «Por qué aparece» en el detalle y «Por qué no aparece» para un símbolo buscado que no coincide. Usar solo datos ya disponibles, sin saltar exclusiones. Ejemplo «AAA supera el volumen mínimo. Su caída de 3 % no alcanza el filtro de 5 %. Aparece por la estrella».
+3. Verificar un caso positivo, uno de frontera y uno sin datos por fila de esta tabla. Mostrar claramente la unidad. En mínimos, `1m` significa un mes en `bottomTimeframes` y un minuto en la API de velas.
+
+| Vista | Información principal y archivos | Caso a conservar |
+|---|---|---|
+| Caídas | `utils/scanner.ts`, `FilterControls`, cambio con signo y periodo activador | −5 % en 24 h y +1 % en 1 h con ambos criterios activos y umbral 5 %. Mantener la semántica de cualquiera de los periodos |
+| Subidas | `riseBases.ts` y `RiseBasesPanel`, base, techo, volumen y ruptura | Base visible antes de ruptura, luego cruza el techo y conserva contexto. No clasificar un ticker antiguo como ruptura nueva |
+| Mínimos | `analysis.historicalLows`, `priceRange.ts`, `rollingLows.ts` | Mínimo 100, precio 103, distancia +3 %. Sin cobertura para seis meses se puede coincidir por otro periodo completo |
+| Oportunidades | `opportunities.ts`, `momentum.ts`, lista de razones y calidad | Un par puede tener varios motivos en una fila. «Buscar subida sostenida» conserva su selección específica, sin crear otro motivo de audio |
+| Ritmos | `pace.ts`, `PaceBadge`, rango, dirección y hora del minuto cerrado | 0,5 % en la frontera de rápido. Un valor ausente queda separado del rango cero y no supera el filtro |
+
+**Salida U + V**. Probar `analysis.test.ts`, `riseBases.test.ts`, `new-features.test.ts` y `scanner.spec.ts`. Contadores, texto explicativo y filas coinciden. Señal técnica y criterio de pertenencia son independientes.
+
+<a id="g02"></a>
+### G02 · Hacer legibles bStocks y Mi seguimiento
+**P1 · M · Depende de E01, B03**
+
+1. Separar presentación común de `BStocksModule.tsx` en resumen de catálogo, filtros, tabla y detalle. Conservar `watchKind="stocks"` y `watchKind="crypto"`. Mostrar origen de catálogo, fecha y estado de fallback, número de verificados, sin datos y conflictos. Un conflicto de contrato o multiplicador no recibe datos de otro símbolo.
+2. Mostrar nombre subyacente y par Spot como identificadores distintos. Identificar sesión regular de referencia, horario, última vela y diferencial. En el detalle separar fuerza técnica, puntuación de rebote y requisitos pendientes. Mantener las condiciones de `rebound.ts` y `reboundFrames.ts`.
+3. Mantener catálogo completo por defecto aun al fallar la actualización. En seguimiento, hacer visible la diferencia entre ☆ y «Añadir a seguimiento». Unificar entrada con búsqueda por símbolo y estado «Ya en seguimiento». Conservar ambas listas al editar una de ellas, mostrar los no disponibles con motivo y permitir deshacer una eliminación individual.
+4. Revisar `useBStocks`, que ya agrupa actualizaciones, antes de tocar intervalos de consulta. Un cambio del catálogo puede mover un símbolo de grupo sin duplicarlo. Evitar reiniciar cada consumidor al teclear. Acotar el informe general con resumen de cobertura, hora y limitaciones.
+
+**Salida U + V**. `bstocks.test.ts`, `catalog-cache.test.ts` y `bstocks.spec.ts`. Ensayar catálogo ausente o en conflicto, caída de red, símbolo duplicado, cambio de grupo y recarga con las dos listas. Un cambio de orden numérico no elimina filas.
+
+<a id="g03"></a>
+### G03 · Simplificar Mercados abiertos y conservar los horarios
+**P1 · L · Depende de E04, A04**
+
+1. Dividir `OpenMarketsDashboard` en `MarketSessionBar`, `MarketSessionStatus` y una sección por pestaña. Mantener IDs internos `crypto`, `opening`, `bounce`, `asia` y `custom-date`. Indicar «Hora de Chile» y fecha completa cuando la ventana cruza medianoche. Mostrar siempre el submódulo activo.
+2. En Rebotes, mostrar el horario aplicado en una línea, «Editar horario», «Ver sesión» y un selector de horarios guardados. Mantener entrada manual, término fijo o en vivo y fecha específica. En `BouncePresets` añadir duplicar y eliminar con deshacer. Evitar que editar un horario active otra sesión antes de guardar.
+3. En `useOpenMarketData` mantener la clave de dueño por pestaña e instantes. Al refrescar catálogo, evitar que una sesión completa se cierre con un catálogo de fallback incompleto. Capturar una versión por ciclo, descartar respuestas obsoletas y recalcular los símbolos realmente nuevos.
+4. En histórico añadir fecha, fuente y calidad por fila. Al elegir fecha futura o inexistente, explicar el motivo sin consulta. Mostrar la relación entre «Caída máxima ≤» y la distancia desde la apertura. Mantener «TODOS» como restablecimiento de las condiciones correspondientes.
+
+**Salida V + U**. `bounceDate.spec.ts`, `bounceWindow.spec.ts` y `openMarketsSession.test.ts`. 19/10 22:30 a 20/10 05:00 tiene última apertura de minuto 04:59 en una noche sin salto horario. Al volver a Rebotes se conserva la fecha seleccionada. Tabla o estado inicial dentro del objetivo vertical.
+
+<a id="g04"></a>
+### G04 · Hacer explícita la cobertura de Premarket, Apertura y Asia
+**P1 · M · Depende de G03, D01**
+
+1. `useOpenMarketData.ts` usa ventanas configuradas en Chile. Mostrar inicio y fin reales de la ventana, reloj de sesión, y «Pendiente», «En curso», «Cerrada» o «Parcial». Separar esta configuración de la apertura regular de Nueva York. Centralizar etiquetas en una función para no repetir horarios en cada vista.
+2. Premarket conserva 21:00 hasta el minuto anterior a la apertura configurada. En Apertura comprobar límites `11:29:59`, `11:30:00`, `18:59:59` y `19:00:00`. En Asia comprobar el solapamiento y el cambio de día. Evitar repetir descargas y notificaciones al mostrar Premarket desde Asia.
+3. En `openingImpulse.ts`, `OpeningToolbar` y `OpeningDetail` separar el estado de datos de segundos, favoritos locales y estrellas globales. Identificar qué regla hizo visible el evento y si tenía alarma habilitada. No reinterpretar un hueco de segundos con una vela de minuto.
+4. Revisar `bstocks/session.ts` y `customForecast.usRegularWindow`. El calendario combina fechas explícitas con reglas calculadas y marca conocido 2020–2100. Diferenciar fecha contrastada y estimación por regla. Verificar cualquier modificación de feriados o cierres anticipados con el [calendario oficial de NYSE](https://www.nyse.com/trade/hours-calendars). No cambiar horarios de producto por esa revisión.
+
+**Salida U + V**. `premarket.test.ts`, `openingImpulse.test.ts`, `openMarketsLastDrop.test.ts`, `premarket.spec.ts` y `openMarkets.spec.ts`. Comprobar borde, hueco, sesión finalizada, cambio de día y reentrada sin alerta repetida.
+
+<a id="g05"></a>
+### G05 · Asegurar fechas, muestras y filtros de Custom-date
+**P1 · M · Depende de G03**
+
+1. Mantener el contrato borrador/aplicado de `CustomDateDashboard`. Hacer visible «Cambios sin aplicar». Mostrar hora, fechas, precisión 1m/1s y tamaño aproximado de la consulta. Para segundos, descargar por tramos con cancelación, tope de memoria y progresos. Evitar actualizar resultados de una consulta cancelada.
+2. En `customDate.ts` calcular primero el conjunto de días admitidos por ambos filtros, usando el mismo día. Ejemplo con caída ≤ −3 % y rebote ≥ 2 %. Día A con −4 % y +1 % queda NA. Día B con −2 % y +3 % queda NA. Día C con −4 % y +3 % entra. Promedios, extremos y detalle usan C. Una fila sin días válidos se oculta aunque tenga estrella. Poner ambos filtros en cero restaura sin red.
+3. En `customForecast.ts` revisar fechas de referencia y de resultado. Excluir ventanas incompletas o cuyo resultado posterior aún no es observable. Mostrar `sample`, `similar`, `evidence` y estado en vez de presentar una puntuación como certeza. Añadir prueba que recorta el historial al instante del análisis para descartar uso del futuro.
+4. Generar casos en zona de navegador distinta a Chile y transiciones de horario. Buscar instantes de prueba mediante `Intl.DateTimeFormat` y fijarlos en la prueba documentando el desfase. Rechazar horas inexistentes por ida y vuelta. Para hora repetida identificar la ocurrencia elegida con offset. No sumar 86.400.000 ms para avanzar una fecha civil chilena.
+
+**Salida U + V**. `customDateDrop.spec.ts`, casos `custom-date` de `scanner.spec.ts` y nuevos casos `tests/custom-date.test.ts`. La descarga indica las fechas y horas aplicadas. El detalle, la matriz y los promedios comparten el mismo conjunto de días.
+
+<a id="g06"></a>
+### G06 · Compartir controles entre Subidas grandes y Caídas grandes
+**P2 · M · Depende de B04, E02**
+
+1. Extraer `LargeQueryFields` y `ScanProgress` en `src/largeCandles`. Compartir origen de símbolos, fecha, resolución, volumen, umbral y validaciones. Mantener borradores, consulta aplicada y resultados independientes por pestaña. Al cambiar, indicar si se canceló una consulta en curso.
+2. En `service.ts` y `dropService.ts` exponer conteos diferenciados de velas observadas, descartadas por rango diario, esperadas y faltantes. Mostrar «Sin eventos, cobertura completa» separado de «No se pudo verificar todo el periodo». Preservar el prefiltrado diario conservador y la agrupación de seguimientos solapados.
+3. Subidas mantiene configuración apertura→máximo o mínimo→máximo y resultado al cierre. Caídas usa apertura→mínimo estrictamente mayor al umbral y rebote tras el cierre con seguimiento de 1–168 h. Ejemplo apertura 100, mínimo 95, umbral 5 % no entra. Con mínimo 94 sí. El máximo de esa misma vela no demuestra recuperación posterior.
+4. Mostrar progreso, tiempo transcurrido, cancelar y cuáles resultados son parciales. Descargar únicamente eventos visibles y declarar si la observación sigue en curso. Mantener el corte por bytes y la distinción de informes por dirección.
+
+**Salida U + V**. Ejecutar ambas pruebas Node y ambas `.spec.ts` de `largeCandles` y `largeDrops`. Incluir igualdad exacta al umbral con tolerancia numérica consistente, frontera temporal, cripto manual excluida, falta de velas, cambio de pestaña y cancelación.
+
+<a id="g07"></a>
+### G07 · Ordenar el formulario y las descargas de históricos
+**P1 · M · Depende de C03, C05, E09**
+
+1. Dividir `HistoricalReportsModule` en «Qué generar», «Fechas y horarios», «Activos» y «Destino». Mantener `types` y compatibilidad de configuraciones antiguas. Distinguir las cuatro opciones expuestas actualmente de variantes históricas que el servidor aún acepta.
+2. Encima de Generar mostrar un resumen calculado con funciones puras compartidas. Ejemplo «Resumen por bloques · 5 días · 4 h por bloque · 12 símbolos · un conjunto de archivos». Si el tipo exige salida conjunta, desactivar separación con explicación. No estimar el número exacto de partes antes de medir los bytes reales.
+3. Mostrar estado del lote por separado del nuevo borrador. Encabezado con hora de creación, avance, guardados y descarga ZIP. Listar primero archivos utilizables con tamaño y estado. Permitir expandir activos, filtrar errores y copiar un diagnóstico sin rutas privadas. Mantener el acceso a partes guardadas durante otra generación del mismo lote.
+4. Al salir del módulo indicar que la tarea sigue en el servidor. Al regresar, recuperar el mismo ID. Si la pestaña se recarga, restaurar configuración una sola vez, sin pisar cambios que el usuario ya comenzó a editar.
+
+**Salida R + V**. Probar resumen rápido, filtros de día, rango nocturno, lote parcialmente guardado, cancelación, conflicto e interrupción. Validar una parte cerca de 10 MiB con tildes y emoji, encabezado repetido y sin filas truncadas.
+
+<a id="g08"></a>
+### G08 · Clarificar simulador, registro y resultados de señales
+**P2 · M · Depende de E09**
+
+1. En `OrderSimulatorModal` usar borradores de texto y errores por campo. Conservar `simulateSpot` como fuente única. Mostrar capital, coste por lado, cantidad, resultado neto al objetivo y pérdida al stop. Indicar «Escenario hipotético» y unidad USDT. No inferir un precio de ejecución garantizado.
+2. Añadir «Simular con este precio» desde detalle. Copiar símbolo, precio y hora como una instantánea. No mover el precio de entrada mientras se escribe. Añadir «Usar precio actual» disponible solo con cotización válida. Distinguir la tasa del simulador de la tasa del diario porque sus configuraciones actuales difieren.
+3. Revisar `TradeInsights.tsx` y `tradeJournal.ts`. Mostrar tamaño de muestra, episodios completos, pendientes y periodo observado. Evitar contar interrupciones como resultados negativos o positivos. Permitir exportar los registros locales y confirmar antes de limpiar un historial.
+
+**Salida U + V**. Prueba aritmética con capital 500, entrada 100, coste 0, objetivo 10 % y stop 5 % da 5 unidades, +50, pérdida 25 y relación 2. Probar costes positivos, entrada vacía, pérdida 100 %, coma decimal y guardado tras recarga. Sin llamadas de órdenes.
+
+## H. Persistencia, exportaciones y mantenimiento
+
+<a id="h01"></a>
+### H01 · Validar y versionar las preferencias del navegador
+**P1 · M · Depende de A02, D02**
+
+1. Inventariar con `rg -n "localStorage|sessionStorage" src`. Crear `src/services/preferences.ts` con `readPreference(key, parse, fallback)` y `writePreference(key, value)`. Atrapar acceso denegado a la propiedad, JSON inválido y cuota agotada. Validar cada campo desde `unknown`. Una mezcla superficial como la de `App.read` no protege campos anidados.
+2. Migrar primero sonido, columnas y filtros de Caídas. Después horarios, monitores y seguimiento. Mantener las claves anteriores si el formato no cambia. Si cambia, leer versión anterior, transformar sin mutar y guardar en versión nueva solo después de validarla. No escribir defaults por un fallo temporal de lectura.
+3. Usar `columnSettings`, `sharedPins` y validadores de dominio existentes. Distinguir `false`, cero y arreglo vacío legítimos de datos ausentes. Al deshabilitar almacenamiento, mostrar una sola vez «Los cambios se conservarán solo en esta sesión». Conservar en memoria todo lo que se pueda.
+4. Evitar escrituras repetidas cuando la representación serializada es igual. Para borradores de texto definir confirmación explícita o retardo y volcar cambios pendientes al salir. No postergar el guardado de una estrella o un objetivo confirmado.
+
+**Salida U + V**. Crear `tests/preferences.test.ts` con valores `null`, JSON incompleto, enumeración desconocida, duplicados, preferencias anteriores y cuota fallida. Probar recarga, caracteres acentuados y que una propiedad dañada no borra las demás.
+
+<a id="h02"></a>
+### H02 · Sincronizar decisiones en varias pestañas
+**P2 · M · Depende de H01, D01**
+
+1. Escuchar `storage` para cambios de estrellas, silencio, objetivos si están activos y listas. Limitar por clave, validar la versión, aplicar sin bucle de reescritura y mantener la actualización local inmediata. No sincronizar borradores en edición sin resolver conflictos.
+2. Definir la política visible de avisos múltiples. Propuesta para la misma aplicación y origen, una sola entrega de audio por episodio, con historial visible en cada pestaña. Comenzar por deduplicar entregas mediante ID estable y coordinación local. Si no se dispone de coordinación, indicar que dos pestañas pueden avisar. No deduplicar candidatos diferentes por compartir símbolo.
+3. No compartir la conexión entre pestañas en este paso. Medir si lo justificaría F03. Al cerrar una pestaña no cancelar el trabajo que pertenece a otra.
+
+**Salida V**. Abrir dos páginas del mismo contexto Playwright. Marcar AAA en A, silenciar en B y recargar ambas. Verificar navegación independiente, persistencia y ausencia de avisos duplicados cuando la coordinación esté disponible.
+
+<a id="h03"></a>
+### H03 · Separar el núcleo de reportes del generador de Markdown
+**P2 · L · Depende de C05, C06**
+
+1. Fijar salidas de referencia con reloj y catálogo pequeños en `tests/historical.test.ts`. Cubrir bloque, resumen diario, general, crypto, sesión nocturna y compatibilidad de tipos antiguos. Comparar la secuencia completa de encabezados y filas, no solo su presencia.
+2. Desde `src/historical/reporter.ts` extraer `reportPlan.ts` para partición y validación de ventanas, `reportData.ts` para lecturas, `reportMarkdown.ts` para tablas y `reportStream.ts` para los callbacks. Una extracción por sesión. Mantener reexportaciones públicas en `reporter.ts` para los consumidores y el worker de Node.
+3. Compartir lógica de formato entre `generateHistoricalReports` y `streamHistoricalJob`, preservando el procesamiento progresivo de segundos y `releaseHistoryData`. No acumular todas las cadenas en memoria para comparar en producción.
+4. Probar `MarkdownSizeWriter` con límite reducido, fila multibyte cercana al límite, fila individual imposible, salto de encabezado de activo y corte en tabla compactada. Explicar de forma recuperable cualquier fila que por sí sola exceda el límite.
+
+**Salida R**. Con la misma entrada, archivo corto idéntico al de referencia. Si hay varias partes coinciden los registros de datos después de retirar solo los encabezados repetidos. Las piezas se publican a medida que terminan.
+
+<a id="h04"></a>
+### H04 · Reducir deuda de TypeScript y componentes antiguos
+**P2 · M · Depende de A02**
+
+1. `tsconfig.json` no activa strict completo y `lint` comprueba tipos. Añadir `typecheck` reutilizando el comando actual. Para introducir ESLint y reglas de hooks, comprobar antes si hay configuración existente y compatibilidad de versiones. No mezclar esa instalación con una corrección funcional. Mantener `lint` compatible con los flujos previos.
+2. Crear un informe inicial de `tsc --noEmit --noUnusedLocals --noUnusedParameters`. Clasificar imports y props sin uso. Revisar en particular `Header`, `DipCards`, `DipTable`, `PumpTable`, `MajorMoves`, `StatsBanner`, `MomentumBadge` y `PriceTarget`. Buscar imports dinámicos y tests antes de suprimir nada. Reservar las piezas de funcionalidades documentadas para decisión explícita.
+3. Tipar primero fronteras de datos en `market.ts`, `marketFeed.ts` y `historicalApi.ts`. Sustituir `any` por `unknown` con analizadores. Evitar cast global para que compile. Preservar identificadores antiguos solo en adaptadores. Renombrar usos visibles de «probabilidad» cuando representan una puntuación.
+4. Añadir un perfil estricto que compruebe primero utilidades puras, ampliar por carpeta y por último activar strict general. Formatear solo el área editada o hacer una tarea separada de formato. No ignorar dependencias de efectos sin una prueba de ciclo de vida.
+
+**Salida T + U**. Registrar diagnósticos iniciales y finales, sin nuevos errores en lo tocado. No borrar piezas por una coincidencia de nombre. Componentes recuperados como Impulso se cubren visualmente en I03.
+
+<a id="h05"></a>
+### H05 · Exportar según el modelo de filas y columnas
+**P1 · M · Depende de E06**
+
+1. `src/utils/tableMarkdown.ts` hoy lee `innerText` del DOM y descarta filas cuyo número de celdas difiere. Añadir `exportRows({title, columns, rows, context, at})` que reciba el array ordenado realmente visible y renderizadores de texto de los descriptores. Conservar `tableMarkdown` como función pura y `downloadVisibleTable` para tablas todavía sin migrar.
+2. Congelar una instantánea al pulsar. Usar `displayed` para la principal y `unusualDisplayed` para externos. Mantener orden retenido durante interacción, columnas elegidas, nombres, periodo, hora de Chile y UTC. Etiquetar ausencia y antigüedad. Omitir botones, iconos decorativos y flechas de sort sin eliminar signos financieros.
+3. Escapar delimitadores Markdown, barras, saltos y texto de usuario que pudiera interpretarse como HTML. Diferenciar el texto escapado del `<br>` generado deliberadamente. Incluir motivos de datos parciales. Revocar las URL de blobs tras descarga. Reutilizar en tarjetas y en `SortableMarketTable` por pasos.
+4. Ejemplo. Si los símbolos visibles son CCC, AAA en ese orden, no debe aparecer BBB ni invertirse CCC al llegar un precio nuevo mientras se genera el archivo. Un valor cero se conserva como cero. Usar `—` para ausencia.
+
+**Salida U + V**. Comparar Markdown descodificado con columnas y orden de tabla y lista. Probar texto `A|B`, tildes, emoji, saltos, símbolo marcado, archivo vacío, externos y descargas sucesivas. Mantener contratos de los reportes históricos por separado.
+
+<a id="h06"></a>
+### H06 · Añadir controles automáticos de calidad y entrega
+**P2 · M · Depende de A02, I04**
+
+1. Crear un comando local `npm run check` que encadene typecheck, Node y build con propagación de fallos. Añadir comando independiente para pruebas de interfaz. En entorno Windows con `&` en el directorio emplear las convenciones actuales de `scripts/build.mjs` y evitar concatenar rutas interpretables por el shell.
+2. Añadir ejecución de pruebas rápidas por cambio y regresión completa para entregas. Si ya existe un proveedor de integración continua, adaptar allí. Sin proveedor, dejar scripts locales reproducibles. Registrar runtime, versión de navegador, tamaños y fallos. Evitar publicar artefactos con datos reales.
+3. Verificar `package.json` y lockfile en instalación limpia. Vite aparece tanto en dependencias como en desarrollo. Consolidar solo tras comprobar que dev, start, build y preview conservan sus dependencias en el modo de instalación elegido. Actualizar por familias en tareas separadas, con registro de cambios y reversión.
+4. Añadir perfil opcional de Firefox y WebKit para tabla, dialog, fechas, IndexedDB y descargas si esos navegadores están instalados. Mantener Chrome como referencia reproducible. Evitar dependencias de servicios reales en la rama obligatoria.
+
+**Salida F**. Una instalación limpia puede ejecutar los controles documentados. El resultado de una regresión identifica el caso y conserva sus trazas aisladas sin sobrescribir capturas anteriores. Los tests no se marcan verdes por excluir casos fallidos.
+
+## I. Resolver los 20 fallos de navegador y prevenir regresiones
+
+La ejecución de diagnóstico usó Chrome sin interfaz, un worker y Vite en localhost:3000 sin el plugin de disco. Los casos de reporte interceptaron la API. El resultado refleja esta ejecución, no una certificación de producción. Las ubicaciones son líneas de inicio en la copia revisada. Si se desplazan, localizar el título de la prueba.
+
+<a id="i01"></a>
+### I01 · Corregir las pruebas de navegación y el aislamiento de datos
+**P0 · M · Depende de A01**
+
+| Archivo, línea y casos | Qué se observó | Primera comprobación y corrección propuesta |
+|---|---|---|
+| `bounceDate.spec.ts:3` · 1 | Espera 90 s un botón «Iniciar rebotes a las 22:30» | Comparar con `bounceWindow.spec.ts`, que usa `getByLabel('Hora inicial de rebotes', {exact:true}).fill('22:30')`. Utilizar el control actual y mantener las aserciones de fecha, cruce de día y vuelta a sesión actual |
+| `cryptoUniverse.spec.ts:3` · 1 | Se detectaron solicitudes de velas bStocks en el registro total | Separar las solicitudes de Mercados abiertos al arrancar de las iniciadas por cada módulo cripto. Etiquetar la fase desde la activación y registrar también las cancelaciones. El test debe seguir fallando si Caídas, Subidas u Oportunidades inician velas para COINBUSDT o TOKENXUSDT |
+| `scanner.spec.ts:143,235,256` · 3 | Controles bStocks no encontrados en una pantalla solo cripto | Comprobar ausencia allí por K2. Cambiar a bStocks o Mercados abiertos y comprobar configuración independiente y persistencia después de recargar |
+| `scanner.spec.ts:212` · 1 | Falta el evento esperado de caída 2,10 % | Revisar hora de muestras, calentamiento, umbral y filtro de subida previa con `RapidDropMonitor`. Inyectar únicamente datos aptos y un caso que no debe disparar. Verificar motivo y magnitud además del texto |
+
+**Salida V**. Los seis casos se repiten dos veces. En cada cambio registrar si se corrigió fixture, selector o código y por qué. No restaurar un control obsoleto solo para pasar la prueba.
+
+<a id="i02"></a>
+### I02 · Evitar que una prueba de descarga agote la memoria
+**P0 · S · Depende de A01**
+
+1. En `scanner.spec.ts:289` el proceso de pruebas terminó con código 134 y `JavaScript heap out of memory`. Es un caso. La ruta simulada crea un `Array.from` calculando la longitud desde los extremos sin limitarla a la página. Es una hipótesis a comprobar, no se ha aislado la causa.
+2. Antes de reproducirlo, limitar la fixture a 1.000 velas como máximo por respuesta y registrar símbolo, intervalo, inicio, fin, limit y cantidad. Si faltan extremos, tratar aparte el modo «últimas N» usando `rawCandles`. Rechazar fechas no finitas antes de asignar memoria. Simular páginas sucesivas si se necesitan más datos.
+3. Contar peticiones repetidas por clave, detener la prueba con diagnóstico legible al superar el límite esperable. Ejecutar solo `npm run test:ui -- tests/browser/scanner.spec.ts -g "custom-date Markdown"`, luego junto con los casos adyacentes para detectar acumulación. No aumentar únicamente el heap.
+4. Sustituir rutas fijas de capturas de `scanner.spec.ts` y `largeCandles.spec.ts` por `testInfo.outputPath('nombre.png')` y adjuntos por prueba. Las rutas fijas actuales escriben en `.review` y `test-results` incluso usando otro `--output`.
+
+**Salida V**. Se descarga Markdown con fecha, horario, columna «Ahora %» y COINBUSDT. Se puede repetir tres veces sin finalizar el worker inesperadamente ni sobreescribir capturas anteriores.
+
+<a id="i03"></a>
+### I03 · Reconciliar los contratos del escáner y sus pruebas
+**P1 · L · Depende de D01, D03, D04, E01, I02**
+
+Trabajar por fila. Son 13 casos de `tests/browser/scanner.spec.ts`. Los números son líneas de inicio del test, no IDs estables.
+
+| Línea y casos | Discrepancia | Qué probar antes de cerrar |
+|---|---|---|
+| 531 · 1 | Se exige una petición con `limit=80`, hubo cero. El test también prohíbe cualquier scroll interno | Precargar velas y confirmar gráfico real con cero descargas redundantes. Con caché fría verificar consulta válida. Actualizar el contrato para permitir solo desborde horizontal contenido según E01 y verificar que el cuerpo de la tabla no tiene desplazamiento vertical interno |
+| 579 · 1 | El texto de confirmación coincide con dos elementos en modo estricto | Acotar el locator a la región de avisos y comprobar también el distintivo de fila. Un único evento de historial y una sola entrega de audio |
+| 640, 666, 749, 781 · 5 | Dos variantes de movimiento y tres de ritmo, memoria y filtros esperaban ritmo en vivo. La fixture de velas produce un rango cerrado de 2,02 % | Crear velas de 1m con máximo y mínimo controlados. Probar por separado minuto cerrado, alerta observada, memoria y filtros como en D03. No cambiar simplemente «Rápido» por «Muy rápido» |
+| 686 · 3 | La subida consulta el orden equivocado, la caída registra tres osciladores antes de lo esperado y el modo apagado busca una casilla obsoleta | Acotar sort a la tabla externa cuando corresponda. Aislar detectores rápidos para identificar el origen de audio, contar llamadas de entrega en lugar de suponer un oscilador por evento y añadir integración con todos activos. Usar `getByRole('combobox',{name:'Dirección de avisos inusuales'}).selectOption('off')` |
+| 720 · 1 | Las posiciones cambian al mantener el puntero | Ejecutar D04 y conservar la verificación de que el precio de CCC sí cambia |
+| 814 · 1 | Falta `data-testid="momentum"` con fase early | `ScannerTable` importa `MomentumBadge` sin renderizarlo. Verificar `c.momentum` con reloj y reinstalar la celda y cabecera «Impulso» en las vistas que ofrecen el criterio. Comprobar orden, modo compacto, ausencia de audio y paridad con la lista |
+| 834 · 1 | El test permite solo 5m, 1h y 1d, pero el escáner también consulta 1m | Medir intervalos base y los adicionales al activar columnas. Admitir las velas de 1m que necesita el ritmo cerrado y seguir prohibiendo las consultas extra motivadas solo por presentación sin necesidad de datos |
+
+**Salida V + U**. Listar las variantes de prueba con `--list`. Ejecutar la fila corregida, después las relacionadas. Las 13 deben estar resueltas sin `skip`, sin desactivar la funcionalidad examinada y sin aumentar plazos para ocultar un selector ausente.
+
+<a id="i04"></a>
+### I04 · Verificar el conjunto y documentar la entrega
+**P1 · M · Depende de I01, I02, I03, B02, C04**
+
+1. Verificar por separado suite de Node, Playwright completo aislado y build. Un caso resuelto de forma individual no vuelve verde la suite. Registrar total de descubiertas, aprobadas, omitidas, reintentos y errores de página. El número original es 63, las nuevas pruebas aumentarán ese total.
+2. Ejecutar un flujo de 15 minutos con datos simulados, alternando destinos, marcando y desmarcando, ordenando, desconectando y recuperando. Comparar conexiones vivas, memoria, descargas y avisos. Confirmar ausencia de lotes interrumpidos por abrir otra vista.
+3. Verificar distribución estática y Vite preview en copias de prueba. Validar fallo de API, servidor ocupado y restauración. Incluir capturas nuevas y medidas en la bitácora. Revisar textos de `README.md` contra lo realmente implementado.
+4. Si falla un control, reabrir el ID responsable y anotar la reproducción mínima. Para revertir, deshacer solo ese cambio, conservar compatibilidad de preferencias y repetir el mismo control. No retroceder datos ni eliminar `reportes_historicos`.
+
+**Salida F**. Sin regresiones sin explicar, cero fallos en el conjunto requerido y resultados accesibles en la bitácora. Si falta una verificación de red real, etiquetarla como pendiente de validación externa.
+
+## J. Ampliaciones opcionales de producto
+
+Estas fichas se eligen por separado. No son requisito para estabilizar la aplicación actual.
+
+<a id="j01"></a>
+### J01 · Recuperar el precio objetivo manual
+**P3 · L · Depende de B03, D01, E06, H01**
+
+1. Reutilizar `src/utils/priceTargets.ts`, `src/components/PriceTarget.tsx` y `tests/priceTargets.test.ts`. Crear `usePriceTargets` con lectura por `targetStorageKey`, `parseTargets`, guardado y eliminación. Al guardar incrementar revisión y limpiar `triggeredAt`. No rearmar al recargar.
+2. Conectar la celda después de Moneda y el diálogo compartido en los cinco módulos del escáner. Para bStocks y seguimiento añadir el mismo acceso solo en tablas de cotización actual. No evaluar objetivos con precios históricos. Quitar la normalización forzada de `manualTarget` al activar la función y pasar `targets` al último parámetro de `sortTableRows`. Mantener por defecto el orden de llegada para quien no eligió ese orden.
+3. Suscribirse mediante `marketFeed` para objetivos verificados incluso fuera de filtros. El socket puede enviar deltas. `PriceTargetCrossings.update` borra la observación previa si falta la cotización de un objetivo. Mantener un mapa de últimas observaciones por objetivo y pasar la instantánea completa conservando su tiempo original. No reutilizar históricos ni sobrescribir una muestra más nueva.
+4. Ejemplo objetivo 100. Secuencia 99 → 100 → 101 en 20 s produce un aviso y guarda `triggeredAt`. Recargar no alerta. Guardar otra vez rearma. Dos muestras separadas por más de 30 s no acreditan un cruce. Un mensaje intermedio exclusivo de BBB no cancela la observación pendiente de AAA.
+5. Usar la política D01 y registrar el sentido. Objetivo 110 y precio actual 100 se muestran como +10 %. Al eliminar un nivel, retirar sus referencias y conservar los demás.
+
+**Salida U + V**. Probar alza, baja, igualdad inicial, revisión, datos viejos, mensaje parcial, recarga, silencio, exclusión y orden agrupado. Guardar o editar no ejecuta orden ni solicita credenciales.
+
+<a id="j02"></a>
+### J02 · Guardar vistas y abrir enlaces internos
+**P3 · M · Depende de F01, H01, E05**
+
+1. Guardar vistas locales con `{id, version, name, destination, filters, columns, sort, density}`. Excluir permisos, volumen de audio, posiciones, historial y preferencias de notificación. Acciones «Guardar vista», «Aplicar», «Renombrar» y «Eliminar».
+2. Usar hash validado para rutas como `#/scanner/dips` y `#/markets/bounce`, compatible con alojamiento estático. Prioridad propuesta, enlace válido, inicio personalizado si se habilita y finalmente Mercados abiertos → Rebotes. Una ruta desconocida vuelve a la vista inicial.
+3. Al aplicar, mostrar resumen y restablecer permanencia una sola vez. Un enlace externo nunca debe iniciar generación de archivos, modificar alertas o contener datos del diario.
+
+**Salida V**. Guardar «Caídas 24 h», cambiar filtros, restaurar y usar atrás/adelante. Las estrellas y el silencio global permanecen. Una vista de versión futura no se aplica parcialmente.
+
+<a id="j03"></a>
+### J03 · Ofrecer copia de seguridad de preferencias con vista previa
+**P3 · M · Depende de H01**
+
+1. Exportar JSON local de versión explícita y secciones permitidas, inicialmente vistas, filtros, columnas, estrellas y horarios. Ningún volcado completo de almacenamiento. No incluir diario, posiciones ni datos personales por defecto.
+2. Validar archivo, tamaño, versión y cada sección antes de escribir. Mostrar «Se agregarán 4 estrellas y se reemplazarán 2 horarios». Opción de combinar por símbolo o sustituir solo la sección seleccionada. Conservar una copia local previa que el usuario pueda recuperar.
+3. Si algo falla, revertir solo las claves modificadas. Rechazar estructuras desconocidas. No modificar permisos ni carpetas de reportes.
+
+**Salida U + V**. Exportar, importar en un contexto limpio y obtener una vista equivalente. Cancelar, aportar JSON inválido y simular falta de cuota deben dejar utilizable la configuración anterior.
+
+<a id="j04"></a>
+### J04 · Comparar activos y consultar su evolución sin cambiar de pantalla
+**P3 · M · Depende de G01, E09, F03**
+
+1. Permitir seleccionar de dos a cuatro activos de la tabla visible, independiente de las estrellas. Mostrar una tabla con hora, variación, estado, fuerza, cobertura y métricas de la misma resolución.
+2. Generar el gráfico de evolución desde velas cerradas ya disponibles. Base común 100 en el primer cierre compartido. Cuando falten velas dejar hueco y mostrar intervalo real. No interpolar ni mezclar ventanas de distinto inicio. Proporcionar tabla de valores accesible.
+3. Permitir quitar un símbolo y descargar el comparativo local con instantánea, hora y filtros. Si requiere otras series, solicitarlo solo con una acción explícita y cancelar al salir.
+
+**Salida V**. Dos series 100 → 105 y 50 → 52,5 terminan en el mismo índice 105. Una laguna sigue siendo visible. Cerrar no cambia filtros, alertas, orden ni estrellas.
+
+<a id="j05"></a>
+### J05 · Evaluar virtualización y cálculo en segundo plano solo con evidencia
+**P3 · L · Depende de F06, F07, H05**
+
+1. Si F03 sigue mostrando bloqueos al recorrer 300 filas, medir por separado coste de cálculo y de DOM. Si domina DOM, prototipar render por ventana con desplazamiento del documento, alturas medidas y margen de filas. Mantener una ruta sin virtualizar para accesibilidad, búsqueda en página e impresión.
+2. Si domina cálculo, probar un Web Worker de navegador para agregaciones históricas puras. Identificar mensajes por `jobId` y versión, cancelar la generación anterior y evitar copiar todas las velas en cada tick. Mantener el worker de reportes Node como proceso independiente.
+3. Conservar la implementación anterior tras una opción desactivable durante la prueba. Comparar exactamente la misma carga. No habilitar si el beneficio es marginal o se pierde foco, estabilidad de filas, selección, cabecera o exportación.
+
+**Salida F**. Meta propuesta de mejora del p95 de al menos 25 % en el cuello de botella medido. Deben coincidir todas las filas exportadas, tiempos de alertas y resultados. Si no hay cuello de botella demostrado, registrar «Diferida por falta de beneficio» y no añadir complejidad.
+
+<a id="entregas"></a>
+## Orden de entregas y criterios para avanzar
+
+| Entrega | Tareas sugeridas en orden | Comprobación para pasar a la siguiente |
+|---|---|---|
+| 1 · Base fiable | A01, A02, I02, A04, I01, B01, B02, C01, C02, C03, C04, D01, D03 | Pruebas aisladas, formato de cotización correcto, silencio comprobado, cambios de lote protegidos |
+| 2 · Correcciones visibles | D02, D04, E01, I03, B03, B04, B05, B06, D06, C05, F03 | Fallos iniciales corregidos por causa, datos parciales visibles, ausencia de desborde de página y medición base |
+| 3 · Diseño común | F01, E02, E03, E04, E05, E06, E08, E09, E10, H05, E07 | Se alcanzan las metas de altura, la tabla sigue siendo operable y la lista móvil tiene paridad |
+| 4 · Flujos completos | G01–G08, H01, D05, A03, I04 | Módulos verificados con horas, alertas y exportaciones. La guía coincide con lo entregado |
+| 5 · Coste y mantenimiento | F02, F04–F07, C06, H02, H03, H04, H06 | Repetir la verificación completa de entrega con las optimizaciones. Comparativa de tamaño, CPU, memoria y consultas |
+| 6 · Opcionales | Elegir individualmente J01–J05 | Resolver beneficio y compatibilidad antes de activar cada una |
+
+El orden es una ruta recomendada. Dejar una entrega en revisión si siguen fallando casos previos de otra ficha. No hacer que un fallo ajeno impida medir o corregir la siguiente causa independiente. En particular, avanzar con las fichas que reparan la suite aunque todavía no se pueda declarar verde el hito F.
+
+## Ejemplo de instrucción para arrancar
+
+~~~text
+Lee docs/PLAN_MEJORAS.md, la ficha A01 y los contratos K4 y K9.
+Ejecuta A01 solamente. Conserva el puerto de pruebas y el lote existente.
+Registra evidencia en la bitácora, actualiza su casilla si corresponde y
+devuélveme el próximo ID con una breve explicación de lo que falta.
+~~~
+
+## Revisión de cierre de cada entrega
+
+- Revisar que cada ID marcado tenga evidencia, incluidas las decisiones sobre pruebas antiguas.
+- Repetir la verificación del comportamiento afectado en frío y con preferencias anteriores.
+- Registrar los fallos no resueltos, los riesgos de compatibilidad y la forma de volver atrás.
+- Actualizar ejemplos y documentación si el comportamiento visible cambió.
+- Comprobar que los cambios no incluyan reportes privados, credenciales, cachés, capturas ajenas o artefactos de build.
