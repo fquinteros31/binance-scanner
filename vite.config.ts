@@ -20,7 +20,10 @@ export default defineConfig(() => {
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {ignored:['**/reportes_historicos/**']},
+      watch: process.env.DISABLE_HMR === 'true' ? null : {ignored:['**/reportes_historicos/**','**/.review/**','**/test-results/**','**/playwright-report/**','**/.kilo/**']},
+      fs: {
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/reportes_historicos/**', '**/.review/**', '**/test-results/**', '**/playwright-report/**', '**/.kilo/**'],
+      },
     },
   };
 });
