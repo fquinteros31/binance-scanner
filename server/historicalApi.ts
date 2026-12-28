@@ -9,6 +9,7 @@ import { persistentReportPlan } from '../src/historical/reporter';
 import { parseReportRequest, ReportConfigError } from '../src/historical/validateConfig';
 import { HistoricalStore,publicBatch } from './historicalStore';
 import { streamReportZip } from './reportZip';
+import { acquireStorageOwnership,releaseStorageOwnership,LOCKED_MESSAGE,type StorageOwnership } from './storageLock';
 
 const API_PREFIX = '/api/historical-reports';
 const PUBLIC_DIRECTORY = 'reportes_historicos/actual';
@@ -45,9 +46,10 @@ export function isAuthorizedLocalRequest(request: IncomingMessage): boolean {
 type Task={stop:()=>Promise<void>};
 type Launch=(directory:string,exit:(error?:Error)=>void)=>Task;
 function launchWorker(root:string):Launch{return(directory,exit)=>{
-  const worker=new Worker(path.join(root,'scripts/report-worker.mjs'),{workerData:{directory}});let error:Error|undefined;
-  worker.once('error',cause=>{error=cause;});worker.once('exit',code=>exit(error??(code?new Error(`La tarea terminó inesperadamente (${code})`):undefined)));
-  return {stop:async()=>{await worker.terminate();}};
+  const worker=new Worker(path.join(root,'scripts/report-worker.mjs'),{workerData:{directory}});let error:Error|undefined,markExited!:()=>void;
+  const exited=new Promise<void>(resolve=>{markExited=resolve;});
+  worker.once('error',cause=>{error=cause;});worker.once('exit',code=>{exit(error??(code?new Error(`La tarea terminó inesperadamente (${code})`):undefined));markExited();});
+  return {stop:async()=>{await worker.terminate();await exited;}};
 };}
 async function body(request:IncomingMessage){
   let size=0;const chunks:Buffer[]=[];
@@ -56,9 +58,23 @@ async function body(request:IncomingMessage){
   catch{throw new HttpError(400,'La configuración no es un JSON válido','invalid_config');}
 }
 export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)){
-  const store=new HistoricalStore(root);let initializationError:unknown;
-  const ready=store.interrupt().catch(error=>{initializationError=error;});let task:Task|undefined,starting=false,readers=0,closed=false;
-  const snapshot=async()=>{let batch=await store.read();if(batch?.state==='running'&&!task&&!starting)batch=await store.interrupt();return {directory:PUBLIC_DIRECTORY,batch:publicBatch(batch)};};
+  const store=new HistoricalStore(root);let initializationError:unknown,ownership:StorageOwnership|undefined,owned=false,ownershipAttempt:Promise<boolean>|undefined;
+  let task:Task|undefined,finishing:Promise<void>|undefined,starting=false,readers=0,closed=false,closePromise:Promise<void>|undefined;
+  const attemptOwnership=():Promise<boolean>=>{
+    if(owned)return Promise.resolve(true);
+    if(ownershipAttempt)return ownershipAttempt;
+    ownershipAttempt=(async()=>{
+      const acquired=await acquireStorageOwnership(root);
+      if(!acquired)return false;
+      ownership=acquired;owned=true;
+      try{await store.recover();await store.interrupt();}
+      catch(error){initializationError=error;}
+      return true;
+    })().finally(()=>{ownershipAttempt=undefined;});
+    return ownershipAttempt;
+  };
+  const ready=attemptOwnership().catch(error=>{initializationError=error;});
+  const snapshot=async()=>{let batch=await store.read();if(batch?.state==='running'&&!task&&!finishing&&!starting)batch=await store.interrupt();return {directory:PUBLIC_DIRECTORY,batch:publicBatch(batch)};};
   const json=(response:ServerResponse,status:number,value:unknown)=>{response.statusCode=status;response.setHeader('Content-Type','application/json; charset=utf-8');response.end(JSON.stringify(value));};
   const methodNotAllowed=(response:ServerResponse,allow:string)=>{response.setHeader('Allow',allow);json(response,405,{error:'Método no permitido',code:'method_not_allowed'});};
   const storageHeader=(request:IncomingMessage)=>{if(request.headers['x-report-storage']!=='1')throw new HttpError(403,'Solicitud de almacenamiento no autorizada','forbidden');};
@@ -69,7 +85,14 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
     response.setHeader('Cache-Control','no-store');
     const method=request.method??'GET',route=url.pathname;
     try{
-      await ready;if(initializationError)throw initializationError;if(closed)throw new HttpError(503,'La aplicación se está cerrando','unavailable');
+      await ready;
+      if(!await attemptOwnership()){json(response,423,{error:LOCKED_MESSAGE,code:'storage_locked'});return;}
+      if(initializationError){
+        const message=initializationError instanceof Error?initializationError.message:'';
+        const manual=/recuperación manual/.test(message);
+        throw new HttpError(500,manual?message:'No se pudo acceder a los reportes','recovery_required');
+      }
+      if(closed)throw new HttpError(503,'La aplicación se está cerrando','unavailable');
       if(route===API_PREFIX){
         if(method!=='GET'){methodNotAllowed(response,'GET');return;}
         json(response,200,await snapshot());return;
@@ -77,9 +100,9 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
       if(route===`${API_PREFIX}/start`){
         if(method!=='POST'){methodNotAllowed(response,'POST');return;}
         storageHeader(request);
-        if(task||starting||readers){json(response,409,{error:'Espera a que termine la generación o descarga actual; puedes cancelar el lote en curso',code:'conflict'});return;}
+        if(task||finishing||starting||readers){json(response,409,{error:'Espera a que termine la generación o descarga actual; puedes cancelar el lote en curso',code:'conflict'});return;}
         starting=true;
-        let began=false;
+        let beganId:string|undefined;
         try{
           const raw=await body(request);
           const expected=raw&&typeof raw==='object'&&!Array.isArray(raw)?(raw as {expectedBatchId?:unknown}).expectedBatchId:undefined;
@@ -88,16 +111,24 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
           const current=await store.read();
           if((current?.id??null)!==expected){json(response,409,{error:'El lote cambió; actualiza la lista de reportes antes de reemplazarlo',code:'stale_batch',...(current?{batch:publicBatch(current)}:{})});return;}
           const now=Date.now(),plan=persistentReportPlan(config,catalog,now);
-          const batch=await store.begin(config,catalog,plan,now);began=true;
-          task=launch(store.directory,error=>{task=undefined;void store.interrupt(error?.message??'La tarea se interrumpió antes de guardar todos los archivos',batch.id).catch(()=>{});});
+          const batch=await store.begin(config,catalog,plan,now);beganId=batch.id;
+          // La salida del worker y su interrupt(expectedId) se serializan antes de permitir otro inicio.
+          task=launch(store.directory,error=>{
+            const expectedId=batch.id;
+            finishing=(async()=>{
+              try{await store.interrupt(error?.message??'La tarea se interrumpió antes de guardar todos los archivos',expectedId);}
+              catch{/* La siguiente lectura vuelve a intentar la recuperación. */}
+              finally{task=undefined;finishing=undefined;}
+            })();
+          });
           json(response,202,{...await snapshot(),...(warnings.length?{warnings}:{})});
-        }catch(error){if(began)await store.interrupt(error instanceof Error?error.message:'No se pudo iniciar la tarea');throw error;}finally{starting=false;}
+        }catch(error){if(beganId)await store.interrupt(error instanceof Error?error.message:'No se pudo iniciar la tarea',beganId);throw error;}finally{starting=false;}
         return;
       }
       if(route===`${API_PREFIX}/cancel`){
         if(method!=='POST'){methodNotAllowed(response,'POST');return;}
         storageHeader(request);
-        if(starting){json(response,409,{error:'El nuevo lote se está preparando',code:'conflict'});return;}
+        if(starting||finishing){json(response,409,{error:'El nuevo lote se está preparando',code:'conflict'});return;}
         starting=true;
         try{
           const raw=await body(request);
@@ -141,7 +172,22 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
       else json(response,500,{error:'No se pudo acceder a los reportes',code:'internal_error'});
     }
   };
-  return {handler,store,close:async()=>{closed=true;if(task)await task.stop();await store.interrupt();}};
+  const close=()=>{
+    if(closePromise)return closePromise;
+    closePromise=(async()=>{
+      closed=true;
+      await ready.catch(()=>{});
+      if(!owned)return;
+      if(task){try{await task.stop();}catch{/* el worker ya terminó */}}
+      while(finishing)await finishing;
+      await new Promise<void>(resolve=>setImmediate(resolve));
+      while(finishing)await finishing;
+      try{await store.interrupt();}catch{/* el estado queda para la próxima apertura */}
+      if(ownership){await releaseStorageOwnership(ownership);ownership=undefined;owned=false;}
+    })();
+    return closePromise;
+  };
+  return {handler,store,close};
 }
 export function historicalReportsPlugin():Plugin{
   return {name:'historical-reports-storage',

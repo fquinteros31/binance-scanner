@@ -29,7 +29,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
       if(mutation.current)return;
       const request=++sequence.current,next=await reportStorage('',undefined,controller.signal);
       if(controller.signal.aborted||request!==sequence.current)return;
-      setSnapshot(next);
+      setSnapshot(next);setError(old=>old==='Carpeta en uso por otro servidor'?'':old);
       if(!restored.current){restored.current=true;if(next.batch){setConfig(currentReportConfig(next.batch.config));setSymbols(next.batch.config.symbols.join(', '));}}
     }catch(cause){if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'No se pudo leer la carpeta de reportes');}
     finally{if(!controller.signal.aborted)timer=setTimeout(poll,1500);}};

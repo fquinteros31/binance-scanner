@@ -1,4 +1,4 @@
-import { mkdir,readFile,writeFile,rename,rm,lstat } from 'node:fs/promises';
+import { mkdir,readFile,readdir,writeFile,rename,rm,lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Catalog } from '../src/bstocks/catalog';
@@ -39,6 +39,41 @@ export class HistoricalStore{
   readonly root:string;readonly directory:string;
   constructor(workspace:string){this.root=path.resolve(workspace,'reportes_historicos');this.directory=path.join(this.root,'actual');}
   async read(){await ordinaryDirectory(this.root);await ordinaryDirectory(this.directory);return readBatch(this.directory);}
+  // Recuperación determinista de un reemplazo interrumpido entre renombres.
+  // Solo toca directorios con el patrón exacto de staging/respaldo propio.
+  async recover(){
+    await mkdir(this.root,{recursive:true});
+    const uuidDir=/^\.(?:nuevo|anterior)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const entries=await readdir(this.root,{withFileTypes:true});
+    const own:string[]=[];
+    for(const entry of entries){
+      if(!uuidDir.test(entry.name))continue;
+      const full=path.join(this.root,entry.name),info=await lstat(full).catch(()=>null);
+      if(info&&!info.isSymbolicLink()&&info.isDirectory())own.push(full);
+    }
+    const actual=await lstat(this.directory).catch(error=>{if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;});
+    if(actual){
+      if(actual.isSymbolicLink()||!actual.isDirectory())throw new Error('La carpeta de reportes debe ser un directorio local de la aplicación');
+      let committed=false;try{committed=!!(await readBatch(this.directory));}catch{committed=false;}
+      // Si el lote actual es válido, los renombres propios pendientes de limpieza ya no son ambiguos.
+      if(committed)for(const full of own)await rm(full,{recursive:true,force:true});
+      return;
+    }
+    const anterior=own.filter(full=>path.basename(full).startsWith('.anterior-'));
+    if(!anterior.length){
+      // Solo pueden quedar staging .nuevo-* de un primer inicio que nunca llegó a publicar.
+      for(const full of own)await rm(full,{recursive:true,force:true});
+      return;
+    }
+    const valid:string[]=[];
+    for(const full of anterior){try{if(await readBatch(full))valid.push(full);}catch{/* respaldo dañado: no se usa */}}
+    if(anterior.length===1&&valid.length===1){
+      await rename(valid[0],this.directory);
+      for(const full of own)if(path.basename(full).startsWith('.nuevo-'))await rm(full,{recursive:true,force:true});
+      return;
+    }
+    throw new Error('La carpeta de reportes requiere recuperación manual: hay respaldos .anterior- ambiguos o dañados y no se modificó ningún archivo');
+  }
   async begin(config:HistoricalConfig,catalog:Catalog,plan:PersistentReportJob[],now=Date.now()){
     await this.read();await mkdir(this.root,{recursive:true});
     const current=await lstat(this.directory).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
