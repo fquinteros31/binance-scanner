@@ -1,7 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { fetchCatalog,initialCatalog } from '../bstocks/catalog';
 import { reportStorage,reportDownloadUrl,ReportStorageError } from './storageClient';
-import { reportStateLabels,type ReportStorageSnapshot } from './storageTypes';
+import { reportProgressDetail,reportStateLabels,type ReportStorageSnapshot } from './storageTypes';
 import { addDays,chileDate,displayDate } from './time';
 import type { HistoricalConfig,HistoricalReportType } from './types';
 import { cryptoProxySymbols } from './cryptoProxies';
@@ -18,6 +18,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
   const batch=snapshot?.batch,running=starting||batch?.state==='running',progress=batch?.progress??{done:0,total:0,message:''};
   const saved=batch?.jobs.filter(job=>job.state==='saved'&&job.file)??[];
   const savedBytes=saved.reduce((total,job)=>total+(job.file?.bytes??0),0);
+  const progressDetail=reportProgressDetail(progress,batch?.state==='running',saved.length);
   const [config,setConfig]=useState<HistoricalConfig>({dayFilters:{bstocks:'weekdays',bstocks_daily:'all',crypto:'all'},types:['bstocks'],periodDays:5,start:addDays(today,-4),end:today,weekends:1,openingStartTime:'10:30',openingEndTime:'10:35',bstocksIntervalSeconds:15,bstocksTimeRanges:[{start:'04:30',end:'18:00'}],allAssets:true,separateBySymbol:false,symbols:defaults,includeBTC:true,includeETH:true});
   const [symbols,setSymbols]=useState(defaults.join(', '));
   const closeConfirm=()=>{setConfirmOpen(false);pendingSymbols.current=null;pendingBatchId.current=null;requestAnimationFrame(()=>generateRef.current?.focus());};
@@ -132,7 +133,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
       <p className="text-xs text-slate-400">Al iniciar un nuevo lote se reemplazan los archivos del lote anterior en esta carpeta. Descarga primero los que quieras conservar. Cambiar los filtros no borra los archivos guardados. Si se cierra la aplicación local, lo terminado se conserva y lo pendiente se marca como interrumpido al volver.</p>
       <button ref={generateRef} type="button" className={`${button} border-cyan-500 text-cyan-200`} disabled={running||cancelling||starting||snapshot===null} title={snapshot===null?'Esperando leer el estado de la carpeta de reportes':undefined} onClick={requestGenerate}>{running?'Generando reporte...':'Generar reporte'}</button>
       {batch?.state==='running'&&<button type="button" className={button} disabled={cancelling||starting} onClick={cancel}>{cancelling?'Cancelando...':'Cancelar'}</button>}
-      <div role="status" className="text-sm text-slate-300">{starting?'Preparando lote...':progress.message}{progress.total>0&&` · ${progress.done}/${progress.total} activos procesados`}</div>
+      <div role="status" className="text-sm text-slate-300">{starting?'Preparando lote...':progress.message}{progressDetail&&` · ${progressDetail}`}</div>
       {progress.total>0&&<progress className="w-full" max={progress.total} value={progress.done}/>}
       {error&&<p role="alert" className="text-rose-300">{error}</p>}
       {batch?.error&&<p className="text-amber-300">{batch.error}</p>}
@@ -145,7 +146,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
         {job.file&&<small className="block break-all text-slate-500">{job.file.name} · {(job.file.bytes/1048576).toFixed(2)} MiB</small>}
         {job.error&&<p className="text-sm text-rose-300">{job.error}</p>}
         {job.assets.some(asset=>asset.warning)&&<p className="text-xs text-amber-300">Revisar cobertura: hay advertencias en el estado por activo.</p>}
-        <details><summary className="cursor-pointer text-xs text-slate-400">Estado por activo ({job.assets.length})</summary><ul className="mt-2 space-y-1 text-xs">{job.assets.map(asset=><li key={asset.symbol}>{asset.symbol} · {reportStateLabels[asset.state]}{asset.warning&&<span className="text-amber-300"> · {asset.warning}</span>}</li>)}</ul></details>
+        <details><summary className="cursor-pointer text-xs text-slate-400">Estado por activo ({job.assets.length})</summary><ul className="mt-2 space-y-1 text-xs">{job.assets.map(asset=><li key={asset.symbol}>{asset.symbol} · {reportStateLabels[asset.state]}{asset.reason&&<span className="text-slate-400"> · {asset.reason}</span>}{asset.warning&&<span className="text-amber-300"> · {asset.warning}</span>}</li>)}</ul></details>
       </article>)}
     </div>}
   </section>

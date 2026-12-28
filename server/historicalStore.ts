@@ -79,7 +79,7 @@ export class HistoricalStore{
     const current=await lstat(this.directory).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
     if(current&&!await this.read())throw new Error('No se reemplazará una carpeta que no contiene un lote de la aplicación');
     const id=randomUUID(),staging=path.join(this.root,`.nuevo-${id}`),previous=path.join(this.root,`.anterior-${id}`);
-    const batch:BatchDocument={format,id,createdAt:now,updatedAt:now,state:'running',config,catalog,plan,progress:{done:0,total:plan.reduce((n,j)=>n+j.assets.length,0),message:'Preparando reportes…'},jobs:plan.map(job=>({id:job.id,title:job.file.title,start:job.file.start,end:job.file.end,state:'pending',assets:job.assets.map(symbol=>({symbol,state:'pending'}))}))};
+    const batch:BatchDocument={format,id,createdAt:now,updatedAt:now,state:'running',config,catalog,plan,progress:{done:0,total:plan.reduce((n,j)=>n+new Set(j.assets).size,0),processed:0,omitted:0,failed:0,savedFiles:0,message:'Preparando reportes…'},jobs:plan.map(job=>({id:job.id,title:job.file.title,start:job.file.start,end:job.file.end,state:'pending',assets:job.assets.map(symbol=>({symbol,state:'pending'}))}))};
     await mkdir(staging);await atomicJson(path.join(staging,'estado.json'),batch);
     if(current)await rename(this.directory,previous);
     try{await rename(staging,this.directory);}catch(error){if(current)await rename(previous,this.directory);throw error;}
@@ -97,12 +97,12 @@ export class HistoricalStore{
       const info=await lstat(path.join(this.directory,planned.file.name)).catch(()=>null);
       if(info?.isFile()&&!info.isSymbolicLink()&&info.size>0){
         job.file={...planned.file,bytes:info.size};job.state='saved';
-        for(const asset of job.assets)asset.state=asset.state==='processed'?'saved':asset.state==='saved'?'saved':'interrupted';
+        for(const asset of job.assets)asset.state=asset.state==='processed'?'saved':asset.state==='saved'?'saved':asset.state==='omitted'?'omitted':'interrupted';
       }
     }
     batch.state='interrupted';batch.error=message;batch.updatedAt=Date.now();batch.progress.message=message;
     for(const job of batch.jobs)if(job.state==='running'||job.state==='pending'){
-      job.state='interrupted';for(const asset of job.assets)if(asset.state!=='saved'&&asset.state!=='error')asset.state='interrupted';
+      job.state='interrupted';for(const asset of job.assets)if(asset.state!=='saved'&&asset.state!=='error'&&asset.state!=='omitted')asset.state='interrupted';
     }
     if(batch.jobs.every(job=>job.state==='saved'&&!job.generationPending)){batch.state='completed';batch.error=undefined;batch.progress.message='Archivos guardados recuperados correctamente';}
     await atomicJson(path.join(this.directory,'estado.json'),batch);return batch;
