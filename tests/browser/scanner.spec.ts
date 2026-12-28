@@ -77,24 +77,29 @@ test('rapid rise panels use an independent prior-rise filter and persist their s
   await crypto.getByRole('spinbutton',{name:'Subida máxima previa subidas rápidas Cripto'}).fill('2');
   await expect(price).toHaveText('101.00');
   // Reloj congelado: cada muestra se confirma en la tabla antes de avanzar.
+  // Los saltos largos envían cotizaciones intermedias (precio constante) para no
+  // simular un socket mudo de más de 30 s que el feed cerraría por inactividad.
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-  await page.clock.runFor(60_000);
-  await settleRequests(network);
+  for (let i = 0; i < 3; i++) { await page.clock.runFor(20_000); await update('101','-8'); }
   await page.clock.runFor(1000);
+  await settleRequests(network);
   await update('100.5','0.5');
   await expect(price).toHaveText('100.50');
-  await page.clock.runFor(60_000);
-  await settleRequests(network);
+  for (let i = 0; i < 3; i++) { await page.clock.runFor(20_000); await update('100.5','0.5'); }
   await page.clock.runFor(1000);
+  await settleRequests(network);
   await update('100.2','0.2');
   await expect(price).toHaveText('100.20');
   await page.clock.runFor(1000);
   await update('105.5','5');
   await expect(crypto.getByText(/subió 5\.29%/)).toBeVisible();
   await expect(crypto.getByText(/subida previa 1 min: 0\.00%/)).toBeVisible();
-  await page.clock.runFor(31000);
-  await settleRequests(network);
+  await page.clock.runFor(15_000);
+  await update('105.5','5');
+  await page.clock.runFor(15_000);
+  await update('105.5','5');
   await page.clock.runFor(1000);
+  await settleRequests(network);
   await update('111.5','11');
   await expect(crypto.getByText(/subió 11\.28%/)).toBeVisible();
   await expect(crypto.getByRole('link',{name:'AAAUSDT',exact:true})).toHaveCount(1);
