@@ -1,4 +1,5 @@
 import { marketClient } from './market';
+import { parseMiniTicker, type MiniTickerQuote } from './marketQuote';
 
 export type MarketQuote = { symbol: string; lastPrice: string; closeTime: number; [key: string]: any };
 type Listener = (items: MarketQuote[], live: boolean) => void;
@@ -46,13 +47,15 @@ export class MarketFeed {
     };
     const connect=()=>{
       if(controller.signal.aborted || typeof WebSocket==='undefined')return;
-      const socket=new WebSocket('wss://data-stream.binance.vision:443/ws/!ticker@arr');this.socket=socket;
+      const socket=new WebSocket('wss://data-stream.binance.vision:443/ws/!miniTicker@arr');this.socket=socket;
       socket.onmessage=event=>{
         if(controller.signal.aborted)return;
         try {
           const raw=JSON.parse(event.data);if(!Array.isArray(raw))return;
-          const items=raw.filter(t=>[t.c,t.h,t.l,t.P,t.q,t.v].every(v=>v!=null&&Number.isFinite(+v))&&+t.l>0&&+t.h>=+t.c&&+t.l<=+t.c).map(t=>({symbol:t.s,lastPrice:t.c,openPrice:t.o,highPrice:t.h,lowPrice:t.l,priceChangePercent:t.P,priceChange:t.p,quoteVolume:t.q,volume:t.v,count:t.n,closeTime:+t.E}));
-          const accepted=this.accept(items);if(accepted.length){this.lastMessage=Date.now();emit(accepted,true);}
+          const now=Date.now();
+          // Cada elemento se valida por separado: uno inválido no descarta al resto.
+          const items=raw.map(entry=>parseMiniTicker(entry,now)).filter((item):item is MiniTickerQuote=>!!item);
+          const accepted=this.accept(items);if(accepted.length){this.lastMessage=now;emit(accepted,true);}
         }catch{ /* REST remains available. */ }
       };
       socket.onerror=()=>socket.close();

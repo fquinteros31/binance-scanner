@@ -90,6 +90,22 @@ function matchesEndpoint(url: URL, endpoint: string) {
   return url.pathname.endsWith(endpoint.startsWith('/') ? endpoint : `/${endpoint}`);
 }
 
+// Genera un evento real del flujo !miniTicker@arr: la apertura se deriva del
+// precio y del cambio pedido, y máximo/mínimo siempre incluyen apertura y cierre.
+function miniTicker(symbol: string, price: string, change: string, floorHigh: number, floorLow: number, volume: string, quoteVolume: string, E: number) {
+  const close = Number(price), percent = Number(change);
+  if (!Number.isFinite(close) || close <= 0) throw new Error(`Precio inválido para ${symbol}: ${price}`);
+  if (!Number.isFinite(percent) || percent <= -100) throw new Error(`Cambio porcentual imposible para ${symbol}: ${change}`);
+  const open = close / (1 + percent / 100);
+  if (!Number.isFinite(open) || open <= 0) throw new Error(`Apertura inválida para ${symbol}`);
+  return {
+    e: '24hrMiniTicker', E, s: symbol,
+    o: String(open), c: String(close),
+    h: String(Math.max(floorHigh, open, close)), l: String(Math.min(floorLow, open, close)),
+    v: volume, q: quoteVolume,
+  };
+}
+
 export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
   if (options.clock !== undefined) {
     const clock = typeof options.clock === 'object' && !(options.clock instanceof Date) ? options.clock : { time: options.clock };
@@ -222,12 +238,13 @@ export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
     releaseDelayed: () => releaseDelayed?.(),
     omit: (symbol: string) => omitted.add(symbol),
     updateOther: async (symbol: string, price: string, change: string) => {
-      patches.set(symbol, { lastPrice: price, priceChangePercent: change, lowPrice: String(Math.min(90, Number(price))), highPrice: String(Math.max(130, Number(price))) });
-      send(JSON.stringify([{ s: symbol, c: price, P: change, h: String(Math.max(130, Number(price))), l: String(Math.min(90, Number(price))), o: price, q: '2000000', v: '20000', n: 100, E: await page.evaluate(() => Date.now()) }]));
+      const quote = miniTicker(symbol, price, change, 130, 90, '20000', '2000000', await page.evaluate(() => Date.now()));
+      patches.set(symbol, { lastPrice: quote.c, priceChangePercent: change, lowPrice: quote.l, highPrice: quote.h, openPrice: quote.o });
+      send(JSON.stringify([quote]));
     },
     update: async (price: string, change: string) => {
       firstPrice = price; firstChange = change; omitted.delete('AAAUSDT');
-      send(JSON.stringify([{ s: 'AAAUSDT', c: price, P: change, h: '120', l: String(Math.min(100, Number(price))), o: '109', p: '0', q: firstVolume, v: '30000', n: 100, E: await page.evaluate(() => Date.now()) }]));
+      send(JSON.stringify([miniTicker('AAAUSDT', price, change, 120, 100, '30000', firstVolume, await page.evaluate(() => Date.now()))]));
     },
   };
 }
