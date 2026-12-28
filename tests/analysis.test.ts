@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DAY, calendarStart, evaluateSignal, historicalLows, matchingLows, parseCandles, percentChange, rollingBase, sampledBase, rsiWilder, type Candle } from '../src/utils/analysis';
+import { DAY, calendarStart, evaluateSignal, hasValidCandleValues, historicalLows, matchingLows, parseCandles, percentChange, rollingBase, sampledBase, rsiWilder, validateCandleTimes, type Candle } from '../src/utils/analysis';
 import { simulateSpot } from '../src/utils/simulation';
 import { processBinanceTicker } from '../src/utils/binance';
 import { formatPercent, signalForCoin, triggeredMetrics } from '../src/utils/scanner';
@@ -301,6 +301,44 @@ test('malformed, unsorted and impossible candles are rejected', () => {
   assert.throws(() => parseCandles([[0, '100', '90', '80', '110', '10', 99, 1000, 10, 5, 500]]));
   const raw = [0, '100', '110', '90', '105', '10', 99, 1000, 10, 5, 500];
   assert.throws(() => parseCandles([raw, raw]));
+});
+
+test('B05: parseCandles protege nulos, vacíos y ausentes antes de convertir, y admite volumen cero legítimo', () => {
+  const valid = [0, '100', '110', '90', '105', '0', 299999, '0', 0, 0, '0', 0];
+  const [candle] = parseCandles([valid], 300000);
+  assert.equal(candle.time, 0); assert.equal(candle.closeTime, 299999);
+  assert.equal(candle.volume, 0); assert.equal(candle.quoteVolume, 0); assert.equal(candle.buyQuoteVolume, 0);
+  assert.equal(hasValidCandleValues(candle), true);
+  assert.equal(hasValidCandleValues({ ...candle, quoteVolume: 1000, buyQuoteVolume: 1000.0005 }), true, 'toléranse redondeos mínimos de compra');
+
+  for (const bad of [
+    null, undefined, 'no-es-fila', {}, [],
+    [0, '100', '110', '90', '105', '10', 299999, '1000', 1, 0],
+    [0, '', '110', '90', '105', '10', 299999, '1000', 1, 0, 500],
+    [0, '100', '110', '90', '105', '  ', 299999, '1000', 1, 0, 500],
+    [0, '100', '110', '90', '105', '10', 299999, '', 1, 0, 500],
+    [0, '100', '110', '90', '105', '10', 299999, '1000', 1, 0, null],
+    [0, '100', '110', '90', '105', '10', 299999, '1000', 1, 0, true],
+  ]) assert.throws(() => parseCandles([bad]), /Velas incompletas o incoherentes/);
+  assert.throws(() => parseCandles([[0, '100', '110', '90', '105', '10', 299999, '1000', 1, 0, '1000.01']]), /Velas incompletas o incoherentes/);
+  assert.throws(() => parseCandles([[0, '100', '110', '90', '105', '10', 299999, '1000', 1, 0, 500]], 60000), /Velas incompletas o incoherentes/);
+  assert.equal(parseCandles([valid, [300000, '100', '110', '90', '105', '10', 599999, '1000', 1, 0, 500]], 300000).length, 2);
+  assert.throws(() => parseCandles([valid, valid], 300000), /Velas duplicadas o desordenadas/);
+});
+
+test('B05: validateCandleTimes exige alineación, cierre exacto y orden cuando se conoce el intervalo', () => {
+  const candle: Candle = { time: 300000, closeTime: 599999, open: 100, high: 110, low: 90, close: 105, volume: 10, quoteVolume: 1000, buyQuoteVolume: 500 };
+  assert.doesNotThrow(() => validateCandleTimes([candle], 300000));
+  assert.doesNotThrow(() => validateCandleTimes([candle]));
+  assert.throws(() => validateCandleTimes([candle], 60000), /Velas incompletas o incoherentes/);
+  assert.throws(() => validateCandleTimes([{ ...candle, time: 1, closeTime: 300000 }], 300000), /Velas incompletas o incoherentes/);
+  assert.throws(() => validateCandleTimes([{ ...candle, closeTime: candle.time }]), /Tiempo de velas inválido/);
+  assert.throws(() => validateCandleTimes([{ ...candle, time: -300000, closeTime: -1 }]), /Tiempo de velas inválido/);
+  assert.throws(() => validateCandleTimes([{ ...candle, closeTime: 1.5 }]), /Tiempo de velas inválido/);
+  assert.throws(() => validateCandleTimes([candle, candle]), /Velas duplicadas o desordenadas/);
+  assert.throws(() => validateCandleTimes([candle, { ...candle, time: 0, closeTime: 299999 }]), /Velas duplicadas o desordenadas/);
+  assert.throws(() => validateCandleTimes([candle], 0), /Intervalo de velas inválido/);
+  assert.throws(() => validateCandleTimes([candle], 1.5), /Intervalo de velas inválido/);
 });
 
 test('live rolling samples advance their anchor as time passes', () => {

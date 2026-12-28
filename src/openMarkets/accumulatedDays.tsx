@@ -58,7 +58,7 @@ export function useAccumulatedDays(active:boolean,symbols:string[],days:number,n
             if(reference===undefined){
               try{
                 const raw=await marketClient.cached(`/klines?symbol=${encodeURIComponent(symbol)}&interval=1m&endTime=${anchor-1}&limit=61`,300000,controller.signal);
-                reference=accumulatedReference(parseCandles(raw),anchor);
+                reference=accumulatedReference(parseCandles(raw,60000),anchor);
                 referenceCache.set(key,reference);
                 if(referenceCache.size>5000)referenceCache.delete(referenceCache.keys().next().value!);
               }catch{if(controller.signal.aborted)return;reference=null;}

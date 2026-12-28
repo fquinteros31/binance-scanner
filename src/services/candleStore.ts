@@ -1,4 +1,4 @@
-import type { Candle } from '../utils/analysis';
+import { hasValidCandleValues, validateCandleTimes, type Candle } from '../utils/analysis';
 import type { PerformanceMetrics } from './performanceMetrics';
 
 export interface CandleStorage {
@@ -51,9 +51,8 @@ export class IndexedCandleStore implements CandleStorage {
   private fail(){this.metrics.storageErrors++;this.disabled=true;this.pending.clear();}
   private valid(bar:Candle,interval:string,now:number):boolean {
     const size=sizes[interval];
-    return !!bar&&Number.isSafeInteger(bar.time)&&bar.time>=0&&bar.time%size===0&&bar.closeTime===bar.time+size-1&&bar.closeTime<now&&
-      ['open','high','low','close','volume','quoteVolume','buyQuoteVolume'].every(key=>Number.isFinite(bar[key as keyof Candle]))&&
-      bar.low>0&&bar.high>=Math.max(bar.open,bar.close)&&bar.low<=Math.min(bar.open,bar.close)&&bar.volume>=0&&bar.quoteVolume>=0&&bar.buyQuoteVolume>=0;
+    if(!size||!hasValidCandleValues(bar)||bar.closeTime>=now)return false;
+    try{validateCandleTimes([bar],size);return true;}catch{return false;}
   }
   async read(symbol:string,interval:string,start:number,end:number):Promise<Candle[]> {
     if(!sizes[interval])return [];

@@ -51,11 +51,42 @@ test('disk cache validates closed data, enforces its limit and falls back when s
     const valid=await store.read('AAAUSDT','1h',now-7200000,now+3600000);
     store.write('BBBUSDT','1h',[candle(now-3600000),candle(now-7200000)],now);await store.flush();
     const after=await store.read('AAAUSDT','1h',now-7200000,now);
+    store.write('SECUSDT','1s',[{...candle(now-1000),time:now-1000,closeTime:now-1}],now);await store.flush();
+    const restored=await new Promise<{valid:number;seconds:number}>((resolve,reject)=>{
+      const request=indexedDB.open('test_limited_candles',1);
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const db=request.result,tx=db.transaction('chunks','readwrite');
+        tx.objectStore('chunks').put({id:'CCCUSDT:1h:0',series:'CCCUSDT:1h',start:0,touchedAt:now,bars:[
+          candle(now-3600000),
+          {...candle(now-7200000),closeTime:now-7200000+1000},
+          {...candle(now-10800000),buyQuoteVolume:101},
+          {...candle(now-14400000),buyQuoteVolume:100.00005},
+          {...candle(now-18000000),close:150},
+        ]});
+        tx.onerror=()=>{db.close();reject(tx.error);};
+        tx.oncomplete=()=>{
+          db.close();
+          store.read('CCCUSDT','1h',0,now).then(bars=>{
+            const count=new Promise<number>((done,fail)=>{
+              const check=indexedDB.open('test_limited_candles',1);
+              check.onerror=()=>fail(check.error);
+              check.onsuccess=()=>{
+                const db2=check.result,read=db2.transaction('chunks').objectStore('chunks').getAll();
+                read.onerror=()=>{db2.close();fail(read.error);};
+                read.onsuccess=()=>{const seconds=(read.result as Array<{series:string}>).filter(chunk=>chunk.series.endsWith(':1s')).length;db2.close();done(seconds);};
+              };
+            });
+            count.then(seconds=>resolve({valid:bars.length,seconds})).catch(reject);
+          },reject);
+        };
+      };
+    });
     const blocked=new IndexedCandleStore(new PerformanceMetrics(),()=>now,'test_blocked_candles');
     Object.defineProperty(globalThis,'indexedDB',{configurable:true,get:()=>{throw new Error('Storage denied');}});
     const fallback=await blocked.read('AAAUSDT','1h',now-3600000,now);
     blocked.write('AAAUSDT','1h',[candle(now-3600000)],now);await blocked.flush();
-    return {valid:valid.length,remaining:after.length,count:metrics.storedCandles,fallback:fallback.length};
+    return {valid:valid.length,remaining:after.length,count:metrics.storedCandles,fallback:fallback.length,restored};
   });
-  expect(results).toEqual({valid:1,remaining:0,count:2,fallback:0});
+  expect(results).toEqual({valid:1,remaining:0,count:2,fallback:0,restored:{valid:2,seconds:0}});
 });

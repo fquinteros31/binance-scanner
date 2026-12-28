@@ -191,7 +191,7 @@ export class MarketService {
     const reuseRange = incremental || shared.some(Boolean);
     const incoming = reuseRange
       ? await this.candleCache.range(symbol,interval,incremental?tail!.time:boundary-(limit-1)*size,this.clock(),signal??new AbortController().signal,undefined,this.clock()%60000+1)
-      : parseCandles(await this.cached(path, 0, signal));
+      : parseCandles(await this.cached(path, 0, signal), intervalSizes[interval]);
     if (!incoming.length) throw new Error('Sin velas nuevas; se conserva la última lectura');
     const merged = new Map((incremental ? previous!.candles : []).map(k => [k.time,k]));
     for (const k of incoming) {
@@ -214,7 +214,7 @@ export class MarketService {
   async candlesRange(symbol:string,interval:string,start:number,end:number,signal?:AbortSignal):Promise<Candle[]> {
     const size=interval==='1m'?60000:300000,limit=Math.min(1000,Math.ceil((end-start)/size)+2);
     const path=`/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&startTime=${Math.floor(start)}&endTime=${Math.floor(end)}&limit=${limit}`;
-    return parseCandles(await this.cached(path,60_000,signal));
+    return parseCandles(await this.cached(path,60_000,signal), intervalSizes[interval]);
   }
 
   async scan(symbols: string[], module: ScannerModule, signal?: AbortSignal, includeLong = false, tickerIndex?: ReadonlyMap<string, BinanceTicker>) {

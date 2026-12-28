@@ -25,8 +25,8 @@ export async function historyPage(symbol:string,interval:string,start:number,end
   const saved=historyCache.get(key);
   if(saved){historyCache.delete(key);historyCache.set(key,saved);return saved;}
   onRequest();
-  const bars=parseCandles(await marketClient.cached(`/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&startTime=${start}&endTime=${end}&limit=1000`,end<now-120000?86400000:0,signal));
   const size=interval==='1d'?86400000:largeTimeframes[interval as keyof typeof largeTimeframes];
+  const bars=parseCandles(await marketClient.cached(`/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&startTime=${start}&endTime=${end}&limit=1000`,end<now-120000?86400000:0,signal),size);
   if(end<now-120000&&bars.length===Math.floor((end-start)/size)+1){
     historyCache.set(key,bars);
     if(historyCache.size>300)historyCache.delete(historyCache.keys().next().value!);

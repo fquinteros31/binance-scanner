@@ -12,11 +12,50 @@ export function percentChange(price: number, base: number): number {
   return Number.isFinite(price) && Number.isFinite(base) && price > 0 && base > 0 ? (price / base - 1) * 100 : NaN;
 }
 
-export function parseCandles(raw: unknown): Candle[] {
+function numericField(value: unknown): number {
+  if (typeof value === 'number') return value;
+  if (typeof value !== 'string') return NaN;
+  const text = value.trim();
+  return text === '' ? NaN : Number(text);
+}
+
+// Invariantes de valores OHLC y volumen compartidas por velas de red y restauradas.
+export function hasValidCandleValues(candle: Candle): boolean {
+  if (!candle || typeof candle !== 'object') return false;
+  const fields: Array<keyof Candle> = ['time', 'closeTime', 'open', 'high', 'low', 'close', 'volume', 'quoteVolume', 'buyQuoteVolume'];
+  return fields.every(field => typeof candle[field] === 'number' && Number.isFinite(candle[field]))
+    && candle.low > 0
+    && candle.high >= Math.max(candle.open, candle.close, candle.low)
+    && candle.low <= Math.min(candle.open, candle.close)
+    && candle.volume >= 0 && candle.quoteVolume >= 0 && candle.buyQuoteVolume >= 0
+    && candle.buyQuoteVolume <= candle.quoteVolume * 1.000001;
+}
+
+// Valida tiempos, alineación y duración esperada cuando se conoce el intervalo.
+export function validateCandleTimes(candles: Candle[], intervalMs?: number): void {
+  if (intervalMs !== undefined && (!Number.isSafeInteger(intervalMs) || intervalMs <= 0)) throw new Error('Intervalo de velas inválido');
+  for (let i = 0; i < candles.length; i++) {
+    const k = candles[i];
+    if (!Number.isSafeInteger(k.time) || !Number.isSafeInteger(k.closeTime) || k.time < 0 || k.closeTime <= k.time) throw new Error('Tiempo de velas inválido');
+    if (intervalMs !== undefined && (k.time % intervalMs !== 0 || k.closeTime !== k.time + intervalMs - 1)) throw new Error('Velas incompletas o incoherentes');
+    if (i > 0 && k.time <= candles[i - 1].time) throw new Error('Velas duplicadas o desordenadas');
+  }
+}
+
+export function parseCandles(raw: unknown, intervalMs?: number): Candle[] {
   if (!Array.isArray(raw)) throw new Error('Respuesta de velas inválida');
-  const candles = raw.map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5], closeTime: +k[6], quoteVolume: +k[7], buyQuoteVolume: +k[10] }));
-  if (candles.some(k => Object.values(k).some(v => !Number.isFinite(v)) || k.low <= 0 || k.high < Math.max(k.open, k.close, k.low) || k.low > Math.min(k.open, k.close) || k.closeTime < k.time || k.volume < 0 || k.quoteVolume < 0 || k.buyQuoteVolume < 0 || k.buyQuoteVolume > k.quoteVolume * 1.000001)) throw new Error('Velas incompletas o incoherentes');
-  if (candles.some((k, i) => i > 0 && k.time <= candles[i - 1].time)) throw new Error('Velas duplicadas o desordenadas');
+  const candles: Candle[] = raw.map(k => {
+    // Proteger nulos, arreglos incompletos y campos vacíos antes de convertir a número.
+    if (!Array.isArray(k)) throw new Error('Velas incompletas o incoherentes');
+    const values = [0, 1, 2, 3, 4, 5, 6, 7, 10].map(index => numericField(k[index]));
+    if (values.some(value => !Number.isFinite(value))) throw new Error('Velas incompletas o incoherentes');
+    return {
+      time: values[0], open: values[1], high: values[2], low: values[3], close: values[4],
+      volume: values[5], closeTime: values[6], quoteVolume: values[7], buyQuoteVolume: values[8],
+    };
+  });
+  if (candles.some(k => !hasValidCandleValues(k))) throw new Error('Velas incompletas o incoherentes');
+  validateCandleTimes(candles, intervalMs);
   return candles;
 }
 
