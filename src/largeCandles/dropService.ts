@@ -1,6 +1,7 @@
 import type { Candle } from '../utils/analysis';
 import { historyPage,largeSymbols,scanLargeHistory,validateLargeQuery,type LargeProgress,type LargeQuery } from './service';
 import { dropEvent,evaluateDropRebound,summarizeDrops,type DropSummary } from './drops';
+import { isRateLimitError } from '../services/marketError';
 
 export type DropQuery=Omit<LargeQuery,'basis'|'retentionPct'>&{reboundHours:number};
 const baseQuery=(query:DropQuery):LargeQuery=>({...query,basis:'open',retentionPct:50});
@@ -29,7 +30,7 @@ export async function scanDropSymbol(symbol:string,query:DropQuery,now:number,si
         minutes.push(...page);const next=page.at(-1)!.time+60000;if(next<=cursor)break;cursor=next;
       }
     }catch(cause){
-      if(signal.aborted||/HTTP (429|418)|solicita una pausa/.test(String(cause)))throw cause;
+      if(signal.aborted||isRateLimitError(cause))throw cause;
       failures.push({...range,message:cause instanceof Error?cause.message:'No se pudo consultar el rebote'});
     }
   }

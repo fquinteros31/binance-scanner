@@ -4,6 +4,7 @@ import { parseCandles,type Candle } from '../utils/analysis';
 import { fetchCatalog } from '../bstocks/catalog';
 import { largeEvent,largeTimeframes,summarizeLargeCandles,type LargeSettings,type LargeSummary } from './analysis';
 import { lowDistancesFromDaily,type CoinLowDistances } from './lowDistances';
+import { isRateLimitError } from '../services/marketError';
 
 export type LargeQuery=LargeSettings&{start:number;end:number;scope:'crypto'|'custom';symbols:string[];minVolumeUSDT:number};
 export type LargeProgress={done:number;total:number;requests:number;message:string};
@@ -32,7 +33,6 @@ export async function historyPage(symbol:string,interval:string,start:number,end
   }
   return bars;
 }
-const isRateLimit=(error:unknown)=>/HTTP (429|418)|solicita una pausa/.test(error instanceof Error?error.message:String(error));
 
 export async function scanLargeHistory<T>(symbol:string,query:LargeQuery,now:number,signal:AbortSignal,onRequest:()=>void,evaluate:(bar:Candle)=>T|undefined,maximumChange:(daily:Candle)=>number){
   const size=largeTimeframes[query.timeframe],start=Math.ceil(query.start/size)*size;
@@ -52,7 +52,7 @@ export async function scanLargeHistory<T>(symbol:string,query:LargeQuery,now:num
           for(const bar of page)if(bar.time>=firstDay&&bar.time<=lastDay)days.set(bar.time,bar);
           const next=page.at(-1)!.time+dayMs;if(next<=cursor)break;cursor=next;
         }
-      }catch(cause){if(signal.aborted||isRateLimit(cause))throw cause;/* Missing daily data falls back to the full fine history. */}
+      }catch(cause){if(signal.aborted||isRateLimitError(cause))throw cause;/* Missing daily data falls back to the full fine history. */}
     }
     const ranges:Array<{from:number;to:number}>=[];
     for(let day=Math.floor(start/dayMs)*dayMs;day<=last;day+=dayMs){
@@ -77,7 +77,7 @@ export async function scanLargeHistory<T>(symbol:string,query:LargeQuery,now:num
       }
     }
   }catch(cause){
-    if(signal.aborted||isRateLimit(cause))throw cause;
+    if(signal.aborted||isRateLimitError(cause))throw cause;
     error=cause instanceof Error?cause.message:'No se pudo consultar el historial';
   }
   return {symbol,events,observed,expected,error,screened};
@@ -110,7 +110,7 @@ export async function scanLargeCandles(query:LargeQuery,onResult:(row:LargeSumma
 export async function fetchCoinLowDistances(symbols:string[],now:number,signal:AbortSignal,onRequest:()=>void){
   const prices=new Map<string,number>();
   try{for(const ticker of await marketClient.tickers(signal))prices.set(ticker.symbol,Number(ticker.lastPrice));}
-  catch(cause){if(signal.aborted||isRateLimit(cause))throw cause;}
+  catch(cause){if(signal.aborted||isRateLimitError(cause))throw cause;}
   const result=new Map<string,CoinLowDistances>(),day=86400000,dayStart=Math.floor(now/day)*day;
   const queue=[...new Set(symbols)].filter(symbol=>prices.has(symbol));
   await Promise.all(Array.from({length:4},async()=>{
@@ -120,7 +120,7 @@ export async function fetchCoinLowDistances(symbols:string[],now:number,signal:A
         const bars=await historyPage(symbol,'1d',dayStart-181*day,dayStart+day-1,now,signal,onRequest);
         const coin=lowDistancesFromDaily(bars,prices.get(symbol)!,now);
         if(coin)result.set(symbol,coin);
-      }catch(cause){if(signal.aborted||isRateLimit(cause))throw cause;/* Sin distancia para esta moneda; el ranking no depende de este cálculo. */}
+      }catch(cause){if(signal.aborted||isRateLimitError(cause))throw cause;/* Sin distancia para esta moneda; el ranking no depende de este cálculo. */}
     }
   }));
   return result;

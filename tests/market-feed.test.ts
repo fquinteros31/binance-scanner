@@ -404,3 +404,22 @@ test('B02: desmontaje en StrictMode cancela vigilantes y reintentos sin dejar so
     off1(); marketClient.cached = originalCached;
   }
 });
+
+test('B04: el respaldo REST conserva la fecha de la lectura en caché durante una pausa', async () => {
+  const clock = new FakeClock(), originalCached = marketClient.cached, originalCachedAt = marketClient.cachedAt;
+  const cachedAt = clock.time - 45_000;
+  marketClient.cached = async () => [restQuote('AAAUSDT', cachedAt)];
+  marketClient.cachedAt = () => cachedAt;
+  const feed = controlledFeed(clock);
+  const off = feed.subscribe(() => {});
+  try {
+    await flush();
+    ControlledSocket.instances[0].open();
+    const status = feed.status(clock.now());
+    assert.equal(status.kind, 'rest');
+    assert.equal(status.lastRestAt, cachedAt, 'la fecha mostrada es la de la lectura original, no la del intento');
+    assert.equal(status.label, 'Respaldo REST · último dato hace 45 s');
+  } finally {
+    off(); marketClient.cached = originalCached; marketClient.cachedAt = originalCachedAt;
+  }
+});

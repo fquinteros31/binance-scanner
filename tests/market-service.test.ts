@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MarketService } from '../src/services/market';
+import { MarketError, isCancellation, isIncoherentError, isRateLimitError, isRecoverableError, pauseMessage } from '../src/services/marketError';
 import { knownBStockSymbols } from '../src/utils/scannerUniverse';
 
 test('known stock exclusions preserve bundled symbols when the updated catalogue is smaller',()=>{
@@ -159,4 +160,186 @@ test('B03: cached con force renueva la instantánea sin romper la deduplicación
   assert.equal((await service.cached('/force-test', 100_000)).call, 1);
   assert.equal((await service.cached('/force-test', 100_000, undefined, undefined, true)).call, 2);
   assert.equal(calls, 2);
+});
+
+test('B04: 429 con Retry-After 90 y luego 418 sin cabecera bloquean toda la red hasta el instante permitido', async () => {
+  const start = 1_000_000;
+  let now = start, calls = 0, mode: '429' | '418' | 'ok' = '429';
+  const service = new MarketService((async () => {
+    calls++;
+    if (mode === '429') return new Response('{}', { status: 429, headers: { 'Retry-After': '90' } });
+    if (mode === '418') return new Response('{}', { status: 418 });
+    return new Response('{"ok":true}');
+  }) as typeof fetch, () => now);
+
+  await assert.rejects(
+    service.cached('/limit-a', 0),
+    (error: unknown) => isRateLimitError(error) && error.status === 429 && error.retryAt === start + 90_000 && /01:30/.test(error.message),
+  );
+  assert.deepEqual(service.rateLimit(now), { blocked: true, retryAt: start + 90_000, remainingMs: 90_000, status: 429 });
+  assert.equal(calls, 1);
+
+  now += 89_999;
+  assert.deepEqual(service.rateLimit(now), { blocked: true, retryAt: start + 90_000, remainingMs: 1, status: 429 });
+  await assert.rejects(
+    service.cached('/limit-b', 0),
+    (error: unknown) => isRateLimitError(error) && error.status === 429 && error.retryAt === start + 90_000,
+  );
+  assert.equal(calls, 1, 'una llamada bloqueada no toca la red');
+
+  // Llega el instante permitido: se hace una única llamada física y el 418 sin cabecera fija el mínimo de 60 s.
+  now = start + 90_000;
+  mode = '418';
+  assert.equal(service.rateLimit(now).blocked, false);
+  await assert.rejects(
+    service.cached('/limit-b', 0),
+    (error: unknown) => isRateLimitError(error) && error.status === 418 && error.retryAt === now + 60_000 && /01:00/.test(error.message),
+  );
+  assert.equal(calls, 2);
+  assert.deepEqual(service.rateLimit(now), { blocked: true, retryAt: now + 60_000, remainingMs: 60_000, status: 418 });
+
+  for (let i = 0; i < 6; i++) {
+    now += 9_999;
+    if (now < start + 150_000) {
+      await assert.rejects(service.cached('/limit-c', 0), (error: unknown) => isRateLimitError(error) && error.retryAt === start + 150_000);
+    }
+  }
+  assert.equal(calls, 2, 'cero llamadas físicas antes del instante permitido');
+
+  now = start + 150_000;
+  mode = 'ok';
+  assert.deepEqual(await service.cached('/limit-c', 0), { ok: true });
+  assert.equal(calls, 3, 'una sola reanudación al cumplirse la pausa');
+  assert.equal(service.rateLimit(now).blocked, false);
+  const stats = service.metrics.snapshot();
+  assert.equal(stats.requests, 3, 'solo cuenta peticiones físicas');
+  assert.equal(stats.failures, 2, '429 y 418 físicos; las llamadas bloqueadas no son fallos');
+});
+
+test('B04: durante la pausa devuelve caché válida con su fecha original y nunca pide red', async () => {
+  let now = 1_000, calls = 0, mode: 'ok' | '429' = 'ok';
+  const service = new MarketService((async () => {
+    calls++;
+    if (mode === '429') return new Response('{}', { status: 429, headers: { 'Retry-After': '120' } });
+    return new Response('{"version":1}');
+  }) as typeof fetch, () => now);
+  assert.deepEqual(await service.cached('/cached', 1_000), { version: 1 });
+  assert.equal(service.cachedAt('/cached'), 1_000);
+  assert.equal(calls, 1);
+
+  now = 5_000;
+  mode = '429';
+  await assert.rejects(service.cached('/other', 0), (error: unknown) => isRateLimitError(error) && error.retryAt === 125_000);
+  assert.equal(calls, 2);
+
+  assert.deepEqual(await service.cached('/cached', 1_000), { version: 1 });
+  assert.deepEqual(await service.cached('/cached', 1_000, undefined, 'normal', true), { version: 1 }, 'ni siquiera force sale a la red durante la pausa');
+  assert.equal(service.cachedAt('/cached'), 1_000, 'conserva la fecha de la lectura original');
+  assert.equal(calls, 2);
+  await assert.rejects(
+    service.cached('/sin-cache', 0),
+    (error: unknown) => isRateLimitError(error) && error.retryAt === 125_000 && /02:00/.test(error.message),
+  );
+  assert.equal(calls, 2, 'sin caché la llamada bloqueada tampoco llega a la red');
+  assert.equal(service.metrics.snapshot().failures, 1);
+});
+
+test('B04: la pausa se comprueba también tras adquirir plaza y el cupo se libera siempre', async () => {
+  let now = 10_000;
+  const pending: Array<(response: Response) => void> = [];
+  const service = new MarketService(((url: string, options?: RequestInit) => {
+    assert.ok(options?.signal);
+    return new Promise<Response>(resolve => { pending.push(resolve); });
+  }) as typeof fetch, () => now);
+  const settled = ['/p0', '/p1', '/p2', '/p3', '/p4'].map(path => service.cached(path, 0).then(
+    value => ({ status: 'fulfilled' as const, value }),
+    reason => ({ status: 'rejected' as const, reason }),
+  ));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pending.length, 4, 'la quinta petición espera plaza en el planificador');
+  assert.equal(service.metrics.snapshot().active, 4);
+  assert.equal(service.metrics.snapshot().queued, 1);
+
+  // La primera respuesta es 429: fija la pausa y libera su plaza; la quinta entra, ve la pausa tras adquirirla y sale sin fetch.
+  pending[0](new Response('{}', { status: 429, headers: { 'Retry-After': '90' } }));
+  for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pending.length, 4, 'la petición bloqueada después de adquirir plaza no llama al fetcher');
+  for (const resolve of pending.slice(1)) resolve(new Response('{}'));
+  const results = await Promise.all(settled);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 3);
+  const rejected = results.filter(result => result.status === 'rejected');
+  assert.equal(rejected.length, 2);
+  assert.ok(rejected.every(result => isRateLimitError(result.reason) && result.reason.retryAt === now + 90_000));
+  assert.equal(service.metrics.snapshot().active, 0, 'todas las plazas se liberan');
+  assert.equal(service.metrics.snapshot().queued, 0);
+  assert.equal(service.metrics.snapshot().requests, 4);
+  assert.equal(service.metrics.snapshot().failures, 1, 'la petición bloqueada tras adquirir plaza no es un fallo físico');
+
+  await assert.rejects(service.cached('/after', 0), (error: unknown) => isRateLimitError(error));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pending.length, 4, 'una llamada nueva en pausa falla antes de pedir plaza');
+});
+
+test('B04: errores tipados distinguen red recuperable, HTTP, respuesta incoherente y cancelación', async () => {
+  let now = 1_000, mode = 'network', calls = 0;
+  const service = new MarketService((async () => {
+    calls++;
+    if (mode === 'network') throw new TypeError('Failed to fetch');
+    if (mode === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    if (mode === 'json') return new Response('{no-json');
+    if (mode === '503') return new Response('{}', { status: 503 });
+    if (mode === '400') return new Response('{}', { status: 400 });
+    return new Response('{}');
+  }) as typeof fetch, () => now);
+  const failuresAtStart = service.metrics.snapshot().failures;
+
+  mode = 'network';
+  await assert.rejects(service.cached('/e1', 0), (error: unknown) => isRecoverableError(error) && error.status === undefined && /conectar/.test(error.message));
+  mode = 'timeout';
+  await assert.rejects(service.cached('/e2', 0), (error: unknown) => isRecoverableError(error) && /tiempo/.test(error.message));
+  mode = 'json';
+  await assert.rejects(service.cached('/e3', 0), (error: unknown) => isIncoherentError(error) && /no válida/.test(error.message));
+  mode = '503';
+  await assert.rejects(service.cached('/e4', 0), (error: unknown) => isRecoverableError(error) && error.status === 503);
+  mode = '400';
+  await assert.rejects(service.cached('/e5', 0), (error: unknown) => error instanceof MarketError && error.kind === 'http' && error.status === 400);
+  assert.equal(service.metrics.snapshot().failures, failuresAtStart + 5);
+
+  // Cancelación: no cuenta como fallo ni siquiera si la petición física ya había comenzado.
+  await assert.rejects(service.cached('/never', 0, AbortSignal.abort()), (error: unknown) => isCancellation(error));
+  const beforeCancelFailures = service.metrics.snapshot().failures;
+  let started!: () => void;
+  const startedPromise = new Promise<void>(resolve => { started = resolve; });
+  const slow = new MarketService(((url: string, options?: RequestInit) => {
+    started();
+    return new Promise<Response>((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(options.signal!.reason), { once: true }));
+  }) as typeof fetch, () => now);
+  const abortController = new AbortController();
+  const aborted = slow.cached('/slow', 0, abortController.signal);
+  await startedPromise;
+  abortController.abort();
+  await assert.rejects(aborted, (error: unknown) => isCancellation(error));
+  assert.equal(slow.metrics.snapshot().failures, 0, 'una cancelación voluntaria no es una respuesta fallida');
+  assert.equal(service.metrics.snapshot().failures, beforeCancelFailures);
+
+  // Formas incoherentes de la API.
+  const malformed = new MarketService((async (url: string) => {
+    if (url.includes('/exchangeInfo')) return new Response(JSON.stringify({ symbols: 'no-es-lista' }));
+    return new Response(JSON.stringify({ no: 'es-lista' }));
+  }) as typeof fetch);
+  await assert.rejects(malformed.symbols(), (error: unknown) => isIncoherentError(error) && /verificar/.test(error.message));
+  await assert.rejects(malformed.tickers(), (error: unknown) => isIncoherentError(error) && /verificar/.test(error.message));
+  const badTickers = new MarketService((async (url: string) => new Response(JSON.stringify(
+    url.includes('/exchangeInfo')
+      ? { symbols: [{ symbol: 'AAAUSDT', baseAsset: 'AAA', quoteAsset: 'USDT', status: 'TRADING', isSpotTradingAllowed: true }] }
+      : { no: 'es-lista' },
+  ))) as typeof fetch);
+  await assert.rejects(badTickers.tickers(), (error: unknown) => isIncoherentError(error) && /Respuesta de mercado inválida/.test(error.message));
+});
+
+test('B04: pauseMessage formatea el contador visible con minutos y segundos', () => {
+  const now = 1_000;
+  assert.equal(pauseMessage(now + 90_000, now), 'Binance solicita una pausa · reintento en 01:30');
+  assert.equal(pauseMessage(now + 59_001, now), 'Binance solicita una pausa · reintento en 01:00');
+  assert.equal(pauseMessage(now, now), 'Binance solicita una pausa · reintento en 00:00');
 });

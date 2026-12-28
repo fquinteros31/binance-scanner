@@ -19,6 +19,7 @@ import { readUnusual, type UnusualBaseline } from '../utils/unusual';
 import { appendMomentum, measureMomentum, type Momentum } from '../utils/momentum';
 import { appendPrice, measurePace, type PriceSample, type Pace } from '../utils/pace';
 import { FRESHNESS_MS, isQuoteFresh } from '../utils/freshness';
+import { isCancellation, isRateLimitError, resumeDelay } from '../services/marketError';
 import { useMarketQuotes } from './useMarketQuotes';
 
 type Analysis = { minutePace?: Pace; lowBars?: LowBars; recentCandles?: Candle[]; symbol: string; bases?: Record<string, number>; samples?: { intraday: Array<[number, number]>; hourly?: Array<[number, number]> }; technical?: Signal; history?: LowHistory; unusual?: UnusualBaseline; riseBaseScan?: RiseBaseScan; updatedAt?: number; module: ScannerModule; error?: string };
@@ -35,12 +36,18 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
   useEffect(()=>{
     if(!scanEnabled||!dataEnabled)return;
     const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
-    const run=async()=>{try{
-      const raw=await marketClient.cached('/ticker/bookTicker',10000,controller.signal),at=Date.now();
-      if(Array.isArray(raw)&&!controller.signal.aborted)setBooks(new Map(raw.filter(b=>Number.isFinite(+b.bidPrice)&&Number.isFinite(+b.askPrice)&&+b.bidPrice>0&&+b.askPrice>=+b.bidPrice).map(b=>[b.symbol,{spread:(+b.askPrice/+b.bidPrice-1)*100,at}])));
-    }catch{}finally{if(!controller.signal.aborted)timer=setTimeout(run,10000);}};
+    const run=async()=>{
+      let delay=10_000,cancelled=false;
+      try{
+        const raw=await marketClient.cached('/ticker/bookTicker',10000,controller.signal),at=Date.now();
+        if(Array.isArray(raw)&&!controller.signal.aborted)setBooks(new Map(raw.filter(b=>Number.isFinite(+b.bidPrice)&&Number.isFinite(+b.askPrice)&&+b.bidPrice>0&&+b.askPrice>=+b.bidPrice).map(b=>[b.symbol,{spread:(+b.askPrice/+b.bidPrice-1)*100,at}])));
+      }catch(error){
+        if(controller.signal.aborted||isCancellation(error)){cancelled=true;return;}
+        if(isRateLimitError(error))delay=resumeDelay(error,Date.now(),10_000);
+      }finally{if(!cancelled&&!controller.signal.aborted)timer=setTimeout(run,delay);}
+    };
     void run();return()=>{controller.abort();clearTimeout(timer);};
-  },[scanEnabled]);
+  },[scanEnabled,dataEnabled]);
   const error = quotes.error;
   const loading = quotes.loading;
   const lastUpdate = quotes.updatedAt || null;
@@ -54,7 +61,12 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
   const [paces, setPaces] = useState(new Map<string, Pace>());
   const tickersRef = useRef(tickers), analysesRef = useRef(analyses);
   tickersRef.current = tickers; analysesRef.current = analyses;
-  useEffect(() => { if(!dataEnabled)return;const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, [dataEnabled]);
+  const pauseActive = marketClient.rateLimit(Date.now()).blocked;
+  useEffect(() => {
+    if(!dataEnabled && !pauseActive)return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [dataEnabled, pauseActive]);
   useEffect(() => {
     if(!dataEnabled)return;
     const lowObserved = new Map<string, PriceSample[]>();
@@ -79,6 +91,11 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     setProgress({ done: 0, total: 0, failed: 0 });
+    const schedule = (delay: number) => {
+      if (controller.signal.aborted) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { void cycle(); }, Math.max(0, delay));
+    };
     const cycle = async () => {
       const q = search.toUpperCase().replace(/[-_/\s]/g, '');
       const watched = new Set(pinned);
@@ -98,15 +115,24 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
             failed += data.filter((a: Analysis) => a.error).length;
             setAnalyses(previous => { const next = new Map(previous); for (const item of data) next.set(`${module}:${item.symbol}`, item); return next; });
           } catch (e) {
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted || isCancellation(e)) return;
+            if (isRateLimitError(e)) {
+              // Pausa de Binance: no se marcan análisis fallidos ni se insiste hasta el instante permitido.
+              schedule(resumeDelay(e, Date.now(), 15_000));
+              return;
+            }
             failed += batch.length;
             setAnalyses(previous => { const next = new Map(previous); for (const t of batch) next.set(`${module}:${t.symbol}`, { symbol: t.symbol, module, error: e instanceof Error ? e.message : 'Error de análisis' }); return next; });
+            done = Math.min(i + 6, candidates.length);
+            setProgress({ done, total: candidates.length, failed });
+            schedule(15_000);
+            return;
           }
         }
         done = Math.min(i + 6, candidates.length);
         setProgress({ done, total: candidates.length, failed });
       }
-      if (!controller.signal.aborted) timer = setTimeout(cycle, 15_000);
+      schedule(15_000);
     };
     cycle();
     return () => { controller.abort(); clearTimeout(timer); };
@@ -169,5 +195,13 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
   }), [tickers, analyses, module, stats, now, paces, momentums, books,scanEnabled,stockSymbols,catalogReady]);
   // Estado del transporte separado de la frescura de cada símbolo (closeTime por cotización).
   const feedStatus = dataEnabled ? marketFeed.status(now) : undefined;
-  return { coins, stockSymbols, stats, error, wsConnected: feedStatus?.kind === 'live', feedStatus, loading:loading||(scanEnabled&&cryptoOnlyModule(module)&&!catalogReady), progress, now, lastUpdate, refresh: () => { void quotes.refresh().then(() => setRefreshId(v => v + 1)); } };
+  const rateLimit = marketClient.rateLimit(Math.max(now, pauseActive ? Date.now() : now));
+  return {
+    coins, stockSymbols, stats, error, wsConnected: feedStatus?.kind === 'live', feedStatus,
+    loading:loading||(scanEnabled&&cryptoOnlyModule(module)&&!catalogReady), progress, now, lastUpdate, rateLimit,
+    refresh: () => {
+      if (marketClient.rateLimit().blocked) return;
+      void quotes.refresh().then(() => { if (!marketClient.rateLimit().blocked) setRefreshId(v => v + 1); });
+    },
+  };
 }

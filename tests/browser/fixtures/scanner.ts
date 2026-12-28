@@ -22,6 +22,7 @@ export type ScannerFixtureOptions = {
   clock?: Date | number | string | { time: Date | number | string; fixed?: boolean };
   pairCount?: number;
   catalog?: CatalogEntry[];
+  rateLimit?: { endpoint?: string; responses: Array<{ status: 418 | 429; retryAfter?: number }> };
 };
 
 export async function observeAudio(page: Page) {
@@ -154,6 +155,18 @@ export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
     const url = new URL(route.request().url()); calls.push(url);
     const failure = options.fail && url.pathname.endsWith('/klines') ? 503 : Object.entries(options.failEndpoints ?? {}).find(([endpoint]) => matchesEndpoint(url, endpoint))?.[1];
     if (failure) return route.fulfill({ status: failure, headers: { 'Access-Control-Allow-Origin': '*' }, json: { msg: 'Unavailable' } });
+    if (options.rateLimit && matchesEndpoint(url, options.rateLimit.endpoint ?? '/ticker/24hr') && options.rateLimit.responses.length) {
+      const limit = options.rateLimit.responses.shift()!;
+      return route.fulfill({
+        status: limit.status,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Expose-Headers': 'Retry-After',
+          ...(limit.retryAfter === undefined ? {} : { 'Retry-After': String(limit.retryAfter) }),
+        },
+        json: { code: limit.status, msg: 'Rate limit' },
+      });
+    }
     if (options.delay && configuredDelayRemaining > 0
       && (!options.delay.endpoint || matchesEndpoint(url, options.delay.endpoint))
       && (!options.delay.symbol || url.searchParams.get('symbol') === options.delay.symbol)

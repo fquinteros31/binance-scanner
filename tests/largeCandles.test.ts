@@ -5,6 +5,7 @@ import { largeEvent,summarizeLargeCandles,filteredEvents,type LargeSettings } fr
 import { eventReportWindow,generateLargeCandleReport } from '../src/largeCandles/report';
 import { scanLargeSymbol,scanLargeCandles,validateLargeQuery,clearLargeHistoryCache,type LargeQuery } from '../src/largeCandles/service';
 import { marketClient } from '../src/services/market';
+import { MarketError, isRateLimitError } from '../src/services/marketError';
 
 test.beforeEach(()=>{clearLargeHistoryCache();marketClient.releaseHistoryData();});
 
@@ -122,8 +123,25 @@ test('missing bars and errors preserve partial results without calling them comp
     assert.match(row.error!,/503/);
     const c=new AbortController();c.abort();
     await assert.rejects(()=>scanLargeSymbol('AAAUSDT',query,86400000,c.signal,()=>{}));
-    marketClient.cached=async()=>{throw new Error('Binance respondió HTTP 429');};
-    await assert.rejects(()=>scanLargeSymbol('AAAUSDT',query,86400000,new AbortController().signal,()=>{}),/429/);
+    const retryAt=Date.now()+90_000;
+    marketClient.cached=async()=>{throw new MarketError('Binance solicita una pausa · reintento en 01:30','rate-limit',{status:429,retryAt});};
+    await assert.rejects(()=>scanLargeSymbol('AAAUSDT',query,86400000,new AbortController().signal,()=>{}),(error:unknown)=>isRateLimitError(error)&&error.retryAt===retryAt);
+  }finally{marketClient.cached=original;}
+});
+
+test('B04: los errores tipados separan pausa (detiene el análisis) de fallo recuperable (queda en la fila)',async()=>{
+  const original=marketClient.cached;
+  try{
+    marketClient.cached=async path=>{
+      if(path.includes('interval=1d'))return [];
+      throw new MarketError('No se pudo conectar con Binance','recoverable');
+    };
+    const row=await scanLargeSymbol('AAAUSDT',{...query,end:180000},180000,new AbortController().signal,()=>{});
+    assert.match(row.error??'',/No se pudo conectar con Binance/);
+    assert.equal(row.observed,0);
+    const retryAt=180000+60_000;
+    marketClient.cached=async()=>{throw new MarketError('Binance solicita una pausa · reintento en 01:00','rate-limit',{status:418,retryAt});};
+    await assert.rejects(()=>scanLargeSymbol('AAAUSDT',{...query,end:180000},180000,new AbortController().signal,()=>{}),(error:unknown)=>isRateLimitError(error)&&error.retryAt===retryAt);
   }finally{marketClient.cached=original;}
 });
 

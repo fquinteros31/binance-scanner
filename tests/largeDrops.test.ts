@@ -2,6 +2,7 @@ import test,{beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import type { Candle } from '../src/utils/analysis';
 import { marketClient } from '../src/services/market';
+import { MarketError, isRateLimitError } from '../src/services/marketError';
 import { clearLargeHistoryCache } from '../src/largeCandles/service';
 import { dropEvent,evaluateDropRebound,summarizeDrops } from '../src/largeCandles/drops';
 import { scanDropSymbol,scanLargeDrops,validateDropQuery,type DropQuery } from '../src/largeCandles/dropService';
@@ -75,6 +76,17 @@ test('drop daily screening uses the downward bound and invalid settings fail bef
   for(const reboundHours of [0,169,1.5,NaN])assert.throws(()=>validateDropQuery({...query,reboundHours}),/1 a 168/);
   assert.throws(()=>validateDropQuery({...query,thresholdPct:100}),/menor que 100/);
   const c=new AbortController();c.abort();await assert.rejects(scanDropSymbol('AAAUSDT',query,at+7200000,c.signal,()=>{}));
+});
+
+test('B04: una pausa tipada detiene el escaneo de caídas en lugar de guardar fallos parciales',async t=>{
+  const original=marketClient.cached,retryAt=at+60_000,statuses:string[]=[];
+  t.after(()=>{marketClient.cached=original;});
+  marketClient.cached=async path=>{
+    statuses.push(path);
+    throw new MarketError('Binance solicita una pausa · reintento en 01:00','rate-limit',{status:429,retryAt});
+  };
+  await assert.rejects(()=>scanDropSymbol('AAAUSDT',query,at+172800000,new AbortController().signal,()=>{}),(error:unknown)=>isRateLimitError(error)&&error.retryAt===retryAt);
+  assert.equal(statuses.length,1);
 });
 
 test('drop reports contain recovery evidence, apply the visible filter and retain ordered byte cuts',async()=>{

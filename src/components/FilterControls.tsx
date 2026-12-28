@@ -22,6 +22,7 @@ interface FilterControlsProps {
   setViewMode: (mode: 'table' | 'cards') => void;
   onRefreshManual: () => void;
   isRefreshing: boolean;
+  refreshDisabled?: boolean;
 }
 
 export const FilterControls: React.FC<FilterControlsProps> = ({
@@ -31,6 +32,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
   setViewMode,
   onRefreshManual,
   isRefreshing,
+  refreshDisabled = false,
 }) => {
   const presetThresholds = [-3, -5, -10, -15, -20, -25, -30, -40, -50];
 
@@ -372,9 +374,9 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
           <button
             id="btn-refresh-manual"
             onClick={onRefreshManual}
-            disabled={isRefreshing}
-            className="p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white transition cursor-pointer active:scale-95 flex items-center gap-1.5"
-            title="Actualizar datos de Binance Spot manualmente"
+            disabled={isRefreshing || refreshDisabled}
+            className="p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white transition cursor-pointer active:scale-95 flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+            title={refreshDisabled ? 'Disponible cuando termine la pausa de Binance' : 'Actualizar datos de Binance Spot manualmente'}
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
             <span className="text-[11px] font-mono text-amber-400 hidden sm:inline">Spot Live</span>

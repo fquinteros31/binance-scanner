@@ -35,6 +35,7 @@ export function PerformancePanel(){
         {storage!==undefined&&<><dt>Almacenamiento de este sitio</dt><dd>{mb(storage)}</dd></>}
       </dl>
       <p className="mt-3 text-slate-400">Contadores desde esta apertura. La transferencia corresponde al JSON REST sin comprimir; no incluye WebSocket. El almacenamiento del sitio incluye reportes y otras preferencias.</p>
+      <p className="mt-2 text-slate-400">Los límites de REST son independientes por pestaña y por worker: esta pestaña no comparte ni coordina su pausa con el worker de reportes.</p>
     </section>}
   </div>;
 }

@@ -11,8 +11,15 @@ import { isCompleteTicker } from './marketQuote';
 import { isExchangeAsset } from '../utils/assets';
 import { unusualBaseline } from '../utils/unusual';
 import { scanRiseBases } from '../utils/riseBases';
+import { MarketError, formatCountdown, isCancellation, isRateLimitError, pauseMessage } from './marketError';
 
 type CacheEntry = { data: any; at: number };
+export type RateLimitState = {
+  blocked: boolean;
+  retryAt?: number;
+  remainingMs: number;
+  status?: number;
+};
 // Browser-only public Binance client. No proxy, server routes or credentials.
 export class MarketService {
   readonly metrics = new PerformanceMetrics(()=>this.clock());
@@ -24,47 +31,121 @@ export class MarketService {
   readonly candleCache = new CandleCache((path,ttl,signal,priority)=>this.cached(path,ttl,signal,priority),()=>this.clock(),this.storage,this.metrics);
   private histories = new Map<string, { candles: Candle[]; minute: number }>();
   private blockedUntil = 0;
+  private blockedStatus?: number;
   constructor(private fetcher: typeof fetch = globalThis.fetch.bind(globalThis), private clock = () => Date.now()) {}
+
+  /** Estado de la pausa local por límite de REST (418/429). */
+  rateLimit(now = this.clock()): RateLimitState {
+    if (this.blockedUntil > now) {
+      return { blocked: true, retryAt: this.blockedUntil, remainingMs: this.blockedUntil - now, status: this.blockedStatus };
+    }
+    return { blocked: false, remainingMs: 0 };
+  }
+
+  private pauseError(limit: RateLimitState, now = this.clock()): MarketError {
+    const retryAt = limit.retryAt ?? now + 60_000;
+    return new MarketError(pauseMessage(retryAt, now), 'rate-limit', { retryAt, status: limit.status });
+  }
+
+  private retryAfterMs(response: Response, now: number): number {
+    // Mínimo conservador de 60 s; un Retry-After mayor se respeta (segundos o fecha HTTP).
+    const raw = response.headers.get('Retry-After');
+    let seconds = 60;
+    if (raw !== null && raw.trim() !== '') {
+      const numeric = Number(raw);
+      if (Number.isFinite(numeric)) seconds = Math.max(60, numeric);
+      else {
+        const date = Date.parse(raw);
+        if (Number.isFinite(date)) seconds = Math.max(60, (date - now) / 1000);
+      }
+    }
+    return seconds * 1000;
+  }
 
   private async request(path: string, signal: AbortSignal, priority: RequestPriority): Promise<any> {
     signal?.throwIfAborted();
-    const release = await this.scheduler.acquire(path,priority,signal);
-    const started=this.clock();
-    let bytes=0;
+    // Comprobar la pausa antes de pedir plaza: las llamadas bloqueadas no consumen cupo ni cuentan como fallo.
+    const beforeQueue = this.rateLimit();
+    if (beforeQueue.blocked) throw this.pauseError(beforeQueue);
+    const release = await this.scheduler.acquire(path, priority, signal);
+    let started = 0, bytes = 0, physical = false;
     try {
       signal?.throwIfAborted();
-      if (this.clock() < this.blockedUntil) throw new Error('Binance solicita una pausa; se reintentará después');
+      // Otra petición pudo fijar la pausa mientras esta esperaba plaza.
+      const beforeFetch = this.rateLimit();
+      if (beforeFetch.blocked) throw this.pauseError(beforeFetch);
+      physical = true;
+      started = this.clock();
       this.metrics.request();
       const response = await this.fetcher(`https://data-api.binance.vision/api/v3${path}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000) });
       if (response.status === 429 || response.status === 418) {
-        const seconds = Number(response.headers.get('Retry-After'));
-        this.blockedUntil = this.clock() + Math.max(60, Number.isFinite(seconds) ? seconds : 60) * 1000;
+        const now = this.clock();
+        const retryAt = now + this.retryAfterMs(response, now);
+        this.blockedUntil = Math.max(this.blockedUntil, retryAt);
+        this.blockedStatus = response.status;
+        throw new MarketError(`Binance respondió HTTP ${response.status} · solicita una pausa · reintento en ${formatCountdown(this.blockedUntil - now)}`, 'rate-limit', { status: response.status, retryAt: this.blockedUntil });
       }
-      if (!response.ok) throw new Error(`Binance respondió HTTP ${response.status}`);
-      const body=await response.text();
-      bytes=new TextEncoder().encode(body).byteLength;
-      return JSON.parse(body);
-    } catch(error) { this.metrics.failures++;throw error; }
-    finally { this.metrics.response(bytes,Math.max(0,this.clock()-started));release(); }
+      if (!response.ok) {
+        const kind = response.status >= 500 || response.status === 408 ? 'recoverable' : 'http';
+        throw new MarketError(`Binance respondió HTTP ${response.status}`, kind, { status: response.status });
+      }
+      const body = await response.text();
+      bytes = new TextEncoder().encode(body).byteLength;
+      try {
+        return JSON.parse(body);
+      } catch (cause) {
+        throw new MarketError('Binance devolvió una respuesta no válida', 'incoherent', { cause });
+      }
+    } catch (error) {
+      let normalized: unknown = error;
+      if (signal?.aborted) normalized = signal.reason ?? error;
+      else if (!(error instanceof MarketError) && !isCancellation(error)) {
+        const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : '';
+        if (error instanceof TypeError) normalized = new MarketError('No se pudo conectar con Binance', 'recoverable', { cause: error });
+        else if (name === 'TimeoutError') normalized = new MarketError('Binance no respondió a tiempo', 'recoverable', { cause: error });
+        else normalized = new MarketError('No se pudo consultar Binance', 'recoverable', { cause: error });
+      }
+      if (physical && !signal?.aborted && !isCancellation(normalized)) this.metrics.failures++;
+      throw normalized;
+    } finally {
+      if (physical) this.metrics.response(bytes, Math.max(0, this.clock() - started));
+      release();
+    }
+  }
+
+  private async cachedResult(path: string, ttl: number, signal: AbortSignal | undefined, priority: RequestPriority, force: boolean): Promise<{ data: any; at: number; stale: boolean }> {
+    signal?.throwIfAborted();
+    const entry = this.cache.get(path);
+    if (!force && entry && this.clock() - entry.at < ttl) { this.metrics.cacheHits++; return { data: entry.data, at: entry.at, stale: false }; }
+    const limit = this.rateLimit();
+    if (limit.blocked) {
+      // Durante una pausa se devuelve la última lectura válida con su fecha original, sin intentar red.
+      if (entry) { this.metrics.cacheHits++; return { data: entry.data, at: entry.at, stale: true }; }
+      throw this.pauseError(limit);
+    }
+    this.scheduler.promote(path, priority);
+    return this.pending.run(path, async sharedSignal => {
+      const data = await this.request(path, sharedSignal, priority);
+      const at = this.clock();
+      this.cache.delete(path);
+      this.cache.set(path, { data, at });
+      if (this.cache.size > 2500) this.cache.delete(this.cache.keys().next().value!);
+      return { data, at, stale: false };
+    }, signal);
   }
 
   async cached(path: string, ttl: number, signal?: AbortSignal, priority:RequestPriority = path.startsWith('/ticker/')||path==='/exchangeInfo'?'live':'normal', force=false): Promise<any> {
-    signal?.throwIfAborted();
-    const entry = this.cache.get(path);
-    if (!force && entry && this.clock() - entry.at < ttl) {this.metrics.cacheHits++;return entry.data;}
-    this.scheduler.promote(path,priority);
-    return this.pending.run(path, async sharedSignal => {
-      const data = await this.request(path, sharedSignal, priority);
-      this.cache.delete(path);
-      this.cache.set(path, { data, at: this.clock() });
-      if (this.cache.size > 2500) this.cache.delete(this.cache.keys().next().value!);
-      return data;
-    }, signal);
+    return (await this.cachedResult(path, ttl, signal, priority, force)).data;
+  }
+
+  /** Fecha de la lectura en caché para no presentar datos conservados como recién recibidos. */
+  cachedAt(path: string): number | undefined {
+    return this.cache.get(path)?.at;
   }
 
   async symbols(signal?: AbortSignal, force=false): Promise<Set<string>> {
     const info = await this.cached('/exchangeInfo', 15 * 60_000, signal, 'live', force);
-    if (!Array.isArray(info.symbols)) throw new Error('No se pudo verificar Binance Spot');
+    if (!Array.isArray(info.symbols)) throw new MarketError('No se pudo verificar Binance Spot', 'incoherent');
     if (this.symbolSnapshot?.info === info) return this.symbolSnapshot.symbols;
     const symbols = new Set<string>(info.symbols.filter((s: any) => s.status === 'TRADING' && s.isSpotTradingAllowed === true && s.quoteAsset === 'USDT' && !isExchangeAsset(s.baseAsset ?? s.symbol.slice(0, -4))).map((s: any) => s.symbol));
     this.symbolSnapshot = { info, symbols };
@@ -74,7 +155,7 @@ export class MarketService {
   async tickers(signal?: AbortSignal, force=false) {
     const symbols = await this.symbols(signal, force);
     const raw = await this.cached('/ticker/24hr', 10_000, signal, 'live', force);
-    if (!Array.isArray(raw)) throw new Error('Respuesta de mercado inválida');
+    if (!Array.isArray(raw)) throw new MarketError('Respuesta de mercado inválida', 'incoherent');
     const now = this.clock();
     return raw.filter(t => symbols.has(t?.symbol) && isCompleteTicker(t, now)).map(t => ({ ...t, isSpot: true }));
   }
@@ -178,7 +259,8 @@ export class MarketService {
           const riseBaseScan = module === 'pumps' ? scanRiseBases(minutes, intraday, minuteObservedAt) : undefined;
           results.push({ symbol, bases, samples, lowBars, minutePace, recentCandles: intraday.slice(-5), technical, history, unusual, riseBaseScan, updatedAt: this.clock(), module });
         } catch (error) {
-          if (signal?.aborted) throw error;
+          // Cancelaciones y pausas detienen el ciclo completo; el hook programa una sola reanudación.
+          if (signal?.aborted || isCancellation(error) || isRateLimitError(error)) throw error;
           results.push({ symbol, module, error: error instanceof Error ? error.message : 'Análisis no disponible' });
         }
       }

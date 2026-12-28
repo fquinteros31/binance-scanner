@@ -1,4 +1,5 @@
 import { marketClient } from './market';
+import { MarketError } from './marketError';
 import { isMinimalQuote, parseMiniTicker, type MiniTickerQuote } from './marketQuote';
 
 export type MarketQuote = { symbol: string; lastPrice: string; closeTime: number; [key: string]: any };
@@ -84,7 +85,7 @@ export class MarketFeed {
 
   async snapshot(signal?: AbortSignal): Promise<ReadonlyMap<string, MarketQuote>> {
     const raw = await marketClient.cached('/ticker/24hr', 10000, signal);
-    if (!Array.isArray(raw)) throw new Error('Respuesta de mercado inválida');
+    if (!Array.isArray(raw)) throw new MarketError('Respuesta de mercado inválida', 'incoherent');
     if (raw !== this.rawSnapshot) { this.accept(raw); this.rawSnapshot = raw; }
     return this.quotes;
   }
@@ -236,7 +237,8 @@ export class MarketFeed {
         // Periodic snapshots also cover quiet symbols omitted by the stream.
         const quotes = await this.snapshot(controller.signal);
         if (!controller.signal.aborted) {
-          this.lastRestAt = this.now();
+          // Si la pausa devolvió caché, la fecha mostrada es la de la lectura original.
+          this.lastRestAt = marketClient.cachedAt('/ticker/24hr') ?? this.now();
           this.emit([...quotes.values()], false);
         }
       } catch { /* Preserve timestamps; retry after the normal interval. */ }

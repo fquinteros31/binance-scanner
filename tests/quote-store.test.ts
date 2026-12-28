@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { BinanceTicker } from '../src/types';
 import { QuoteStore, type QuoteFeed, type QuoteSource } from '../src/services/quoteStore';
 import { isCompleteTicker, isMinimalQuote } from '../src/services/marketQuote';
+import { MarketError } from '../src/services/marketError';
 import type { MarketQuote } from '../src/services/marketFeed';
 import { FRESHNESS_MS, isQuoteFresh } from '../src/utils/freshness';
 
@@ -172,4 +173,40 @@ test('B03: un mensaje en vivo actualiza precio y tiempos sin duplicar el sondeo;
   assert.equal(feed.offCount, 1);
   assert.deepEqual(clock.pending(), [], 'sin consumidores no quedan temporizadores');
   assert.ok(events.length >= 4);
+});
+
+test('B04: una pausa tipada conserva las cotizaciones previas, sus tiempos y no incrementa llamadas físicas', async () => {
+  const clock = new FakeClock(), client = new FakeClient(), feed = new FakeFeed();
+  client.allowed = new Set(['AAAUSDT']);
+  client.data = [ticker('AAAUSDT', '100', 1000)];
+  const originalTickers = client.tickers.bind(client);
+  let paused = false;
+  client.tickers = async (signal?: AbortSignal, force?: boolean) => {
+    if (paused) throw new MarketError('Binance solicita una pausa · reintento en 01:00', 'rate-limit', { status: 429, retryAt: clock.now() + 60_000 });
+    return originalTickers(signal, force);
+  };
+  const store = new QuoteStore({ client, feed, now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer });
+  const off = store.subscribe(() => {});
+  await flush();
+  const before = store.getSnapshot();
+  assert.equal(before.error, '');
+  assert.equal(client.tickersCalls.length, 1);
+
+  paused = true;
+  clock.advance(10_000); await flush();
+  const during = store.getSnapshot();
+  assert.match(during.error, /Binance solicita una pausa/);
+  assert.equal(during.tickers.get('AAAUSDT')?.lastPrice, '100', 'conserva la última lectura verificada');
+  assert.deepEqual(during.timings.get('AAAUSDT'), before.timings.get('AAAUSDT'), 'no rejuvenece eventAt');
+  assert.equal(during.updatedAt, before.updatedAt);
+  assert.equal(client.tickersCalls.length, 1, 'el intento en pausa no llegó al cliente físico');
+
+  paused = false;
+  clock.advance(10_000); await flush();
+  const after = store.getSnapshot();
+  assert.equal(after.error, '');
+  assert.equal(client.tickersCalls.length, 2);
+  assert.equal(after.timings.get('AAAUSDT')?.receivedAt, clock.now());
+  off();
+  assert.deepEqual(clock.pending(), []);
 });
