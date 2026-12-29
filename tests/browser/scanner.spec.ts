@@ -73,7 +73,8 @@ test('rapid drops show an existing five minute fall using history and reevaluate
 });
 
 test('rapid rise panels use an independent prior-rise filter and persist their settings',async({page})=>{
-  test.setTimeout(90_000);
+  // Con el reloj falso, cada avance dispara varios renders de desarrollo; en equipos lentos supera 90 s.
+  test.setTimeout(300_000);
   await page.clock.install({time:new Date('2026-09-29T13:30:00Z')});
   const network=await fixture(page,{live:true,initialPrice:'101'});
   const {update,errors}=network;

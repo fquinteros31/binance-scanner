@@ -68,11 +68,6 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
   tickersRef.current = tickers; analysesRef.current = analyses;
   const pauseActive = marketClient.rateLimit(Date.now()).blocked;
   useEffect(() => {
-    if(!dataEnabled && !pauseActive)return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [dataEnabled, pauseActive]);
-  useEffect(() => {
     if(!dataEnabled)return;
     const lowObserved = new Map<string, PriceSample[]>();
     const momentumObserved = new Map<string, PriceSample[]>(), readings = new Map<string, Momentum>();
