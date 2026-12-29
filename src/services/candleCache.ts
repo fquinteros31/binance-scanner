@@ -25,6 +25,7 @@ export class CandleCache {
   private flights = new SharedRequests<CandleRangeResult>(()=>{if(this.metrics)this.metrics.sharedRequests++;});
   constructor(private load: (path: string, ttl: number, signal: AbortSignal, priority?:RequestPriority) => Promise<any>, private clock = Date.now, private storage?:CandleStorage, private metrics?:PerformanceMetrics) {}
   get size() { return this.entries; }
+  get seriesCount() { return this.series.size; }
   async restore(symbol:string,interval:string,start:number,end:number,signal?:AbortSignal) {
     if(!this.storage)return;
     signal?.throwIfAborted();
@@ -36,10 +37,11 @@ export class CandleCache {
     signal?.throwIfAborted();
     this.seed(symbol,interval,stored.filter(bar=>!this.read(symbol,interval,bar.time,0)),false);
   }
-  clear() { this.series.clear();this.entries=0; }
+  clear() { this.series.clear();this.entries=0;this.syncSeries(); }
+  private syncSeries(){ if(this.metrics)this.metrics.series=this.series.size; }
   release(symbol:string,interval:string) {
     const key=`${symbol}:${interval}`,bars=this.series.get(key);
-    if(bars){this.entries-=bars.size;this.series.delete(key);}
+    if(bars){this.entries-=bars.size;this.series.delete(key);this.syncSeries();}
   }
   seed(symbol: string, interval: string, candles: Candle[], persist=true) {
     if(!candles.length)return;
@@ -55,6 +57,7 @@ export class CandleCache {
     this.series.delete(key); this.series.set(key, bars);
     this.entries+=bars.size-oldSize;
     while(this.series.size>400||this.entries>500000){const oldest=this.series.keys().next().value!;this.entries-=this.series.get(oldest)!.size;this.series.delete(oldest);}
+    this.syncSeries();
   }
   read(symbol: string, interval: string, time: number, ttl: number): Candle | undefined {
     const entry = this.series.get(`${symbol}:${interval}`)?.get(time);

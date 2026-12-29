@@ -24,6 +24,7 @@ export type ScannerFixtureOptions = {
   catalog?: CatalogEntry[];
   rateLimit?: { endpoint?: string; responses: Array<{ status: 418 | 429; retryAfter?: number }> };
   customKlines?: (url: URL, bars: Array<Array<string | number>>) => Array<Array<string | number>>;
+  now?: () => number;
 };
 
 export async function observeAudio(page: Page) {
@@ -130,22 +131,26 @@ export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
     : [...pairs, ...quoteSymbols].map(symbol => ({ symbol, baseAsset: symbol.slice(0, -4), quoteAsset: 'USDT', status: 'TRADING', isSpotTradingAllowed: true }));
   let delayed = false, releaseDelayed: (() => void) | undefined;
   let configuredDelayRemaining = options.delay ? (options.delay.times ?? 1) : 0;
-  const sockets: Array<{ send: (data: string) => void }> = [];
+  const sockets: Array<{ send: (data: string) => void; close: () => void }> = [];
+  let offline = false;
   const send = (data: string) => { for (const socket of sockets) try { socket.send(data); } catch { /* closed socket */ } };
   let firstPrice = options.initialPrice ?? '100', firstChange = '-8';
   const firstVolume = options.riseBase ? '180000' : '3000000';
   const patches = new Map<string, Record<string, string>>();
   const omitted = new Set<string>();
-  let socketOpened = 0, socketClosed = 0;
+  let socketOpened = 0, socketClosed = 0, socketPeak = 0;
+  const activeSockets = new Set<unknown>();
   const socketUrls: string[] = [];
-  page.on('websocket', socket => {
-    socketOpened++; socketUrls.push(socket.url());
-    socket.on('close', () => { socketClosed++; });
-  });
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => { if (request.url().startsWith('http://localhost:3000/api/')) localApiCalls.push(request.url()); });
   await page.routeWebSocket(/binance\.vision/, socket => {
-    if (options.live) sockets.push(socket); else socket.close();
+    socketOpened++; socketUrls.push('wss://data-stream.binance.vision:443/ws/!miniTicker@arr');
+    if (options.live && !offline) {
+      sockets.push(socket); activeSockets.add(socket); socketPeak = Math.max(socketPeak, activeSockets.size);
+      socket.onClose(() => { if (activeSockets.delete(socket)) socketClosed++; });
+    } else {
+      socketClosed++; void socket.close();
+    }
   });
   await page.route('https://www.binance.com/bapi/**', route => {
     const failure = options.failEndpoints?.bapi ?? options.failEndpoints?.catalog;
@@ -176,10 +181,11 @@ export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
       await new Promise<void>(resolve => setTimeout(resolve, options.delay?.ms ?? 500));
     }
     let observedAt: number;
-    try { observedAt = await page.evaluate(() => Date.now()); }
+    try { observedAt = options.now ? options.now() : await page.evaluate(() => Date.now()); }
     catch (error) {
-      if (!String(error).includes('Execution context was destroyed')) throw error;
-      // Reloading cancels in-flight fixture requests along with the old page.
+      const message = String(error);
+      if (!message.includes('Execution context was destroyed') && !message.includes('Target page, context or browser has been closed')) throw error;
+      // Reloading or closing the page cancels in-flight fixture requests with it.
       await route.abort().catch(() => {}); return;
     }
     const fulfill = (data: unknown) => route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: data });
@@ -246,20 +252,39 @@ export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
     sockets: {
       get opened() { return socketOpened; },
       get closed() { return socketClosed; },
-      get active() { return socketOpened - socketClosed; },
+      get active() { return activeSockets.size; },
+      get peak() { return socketPeak; },
       urls: socketUrls,
     },
     isDelayed: () => delayed,
     releaseDelayed: () => releaseDelayed?.(),
     omit: (symbol: string) => omitted.add(symbol),
     updateOther: async (symbol: string, price: string, change: string) => {
-      const quote = miniTicker(symbol, price, change, 130, 90, '20000', '2000000', await page.evaluate(() => Date.now()));
+      const quote = miniTicker(symbol, price, change, 130, 90, '20000', '2000000', options.now ? options.now() : await page.evaluate(() => Date.now()));
       patches.set(symbol, { lastPrice: quote.c, priceChangePercent: change, lowPrice: quote.l, highPrice: quote.h, openPrice: quote.o });
       send(JSON.stringify([quote]));
     },
     update: async (price: string, change: string) => {
       firstPrice = price; firstChange = change; omitted.delete('AAAUSDT');
-      send(JSON.stringify([miniTicker('AAAUSDT', price, change, 120, 100, '30000', firstVolume, await page.evaluate(() => Date.now()))]));
+      send(JSON.stringify([miniTicker('AAAUSDT', price, change, 120, 100, '30000', firstVolume, options.now ? options.now() : await page.evaluate(() => Date.now()))]));
+    },
+    updateMany: async (items: Array<{ symbol: string; price: string; change: string }>) => {
+      const E = options.now ? options.now() : await page.evaluate(() => Date.now());
+      const quotes = items.map(item => miniTicker(item.symbol, item.price, item.change, 130, 90, '20000', '2000000', E));
+      for (let index = 0; index < quotes.length; index++) {
+        const item = items[index], quote = quotes[index];
+        patches.set(item.symbol, { lastPrice: quote.c, priceChangePercent: item.change, lowPrice: quote.l, highPrice: quote.h, openPrice: quote.o });
+      }
+      send(JSON.stringify(quotes));
+    },
+    setOffline: (value: boolean) => {
+      offline = value;
+      if (value) {
+        for (const socket of sockets.splice(0)) {
+          if (activeSockets.delete(socket)) socketClosed++;
+          try { socket.close(); } catch { /* closed socket */ }
+        }
+      }
     },
   };
 }

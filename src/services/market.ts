@@ -11,7 +11,7 @@ import { isCompleteTicker } from './marketQuote';
 import { isExchangeAsset } from '../utils/assets';
 import { unusualBaseline } from '../utils/unusual';
 import { scanRiseBases } from '../utils/riseBases';
-import { MarketError, formatCountdown, isCancellation, isRateLimitError, pauseMessage } from './marketError';
+import { MarketError, formatCountdown, isCancellation, isMarketError, isRateLimitError, pauseMessage } from './marketError';
 
 type CacheEntry = { data: any; at: number };
 export type RateLimitState = {
@@ -33,6 +33,8 @@ export class MarketService {
   private blockedUntil = 0;
   private blockedStatus?: number;
   constructor(private fetcher: typeof fetch = globalThis.fetch.bind(globalThis), private clock = () => Date.now()) {}
+
+  now() { return this.clock(); }
 
   /** Estado de la pausa local por límite de REST (418/429). */
   rateLimit(now = this.clock()): RateLimitState {
@@ -67,16 +69,18 @@ export class MarketService {
     // Comprobar la pausa antes de pedir plaza: las llamadas bloqueadas no consumen cupo ni cuentan como fallo.
     const beforeQueue = this.rateLimit();
     if (beforeQueue.blocked) throw this.pauseError(beforeQueue);
+    const queuedAt = this.metrics.now();
     const release = await this.scheduler.acquire(path, priority, signal);
-    let started = 0, bytes = 0, physical = false;
+    this.metrics.queueWait(this.metrics.since(queuedAt));
+    let started = 0, bytes = 0, physical = false, family = 'other';
     try {
       signal?.throwIfAborted();
       // Otra petición pudo fijar la pausa mientras esta esperaba plaza.
       const beforeFetch = this.rateLimit();
       if (beforeFetch.blocked) throw this.pauseError(beforeFetch);
       physical = true;
-      started = this.clock();
-      this.metrics.request();
+      started = this.metrics.now();
+      family = this.metrics.request(path);
       const response = await this.fetcher(`https://data-api.binance.vision/api/v3${path}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000) });
       if (response.status === 429 || response.status === 418) {
         const now = this.clock();
@@ -105,10 +109,11 @@ export class MarketService {
         else if (name === 'TimeoutError') normalized = new MarketError('Binance no respondió a tiempo', 'recoverable', { cause: error });
         else normalized = new MarketError('No se pudo consultar Binance', 'recoverable', { cause: error });
       }
-      if (physical && !signal?.aborted && !isCancellation(normalized)) this.metrics.failures++;
+      if (physical && (signal?.aborted || isCancellation(normalized))) this.metrics.abort();
+      else if (physical) this.metrics.failure(!isMarketError(normalized) ? 'other' : normalized.kind === 'rate-limit' ? 'rate-limit' : normalized.kind);
       throw normalized;
     } finally {
-      if (physical) this.metrics.response(bytes, Math.max(0, this.clock() - started));
+      if (physical) this.metrics.response(bytes, this.metrics.since(started), family);
       release();
     }
   }

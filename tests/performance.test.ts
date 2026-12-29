@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RequestScheduler } from '../src/services/requestScheduler';
-import { PerformanceMetrics } from '../src/services/performanceMetrics';
+import { PerformanceMetrics, requestFamily } from '../src/services/performanceMetrics';
 import { InputMemo } from '../src/utils/inputMemo';
 import { MarketService } from '../src/services/market';
 
@@ -61,4 +61,64 @@ test('per-symbol memoization skips unchanged inputs but expires on a clock or da
   assert.equal(memo.get('AAA',[100,1000],calculate),1);
   assert.equal(memo.get('AAA',[100,2000],calculate),3);
   assert.equal(memo.get('AAA',[99,2000],calculate),4);
+});
+
+test('F03: métricas por familia, errores tipados, abortos, espera en cola, ciclos y límite de 200 muestras',()=>{
+  let monotonic=1000;
+  const metrics=new PerformanceMetrics(()=>50_000,()=>monotonic);
+  assert.equal(requestFamily('/klines?symbol=AAA'),'klines');
+  assert.equal(requestFamily('/ticker/24hr'),'tickers');
+  assert.equal(requestFamily('/ticker/bookTicker'),'bookTicker');
+  assert.equal(requestFamily('/exchangeInfo'),'exchangeInfo');
+  assert.equal(requestFamily('/otro'),'other');
+  const klines=metrics.request('/klines?symbol=AAA');
+  metrics.request('/ticker/24hr');
+  metrics.response(100,12,klines);
+  metrics.response(50,8,'tickers');
+  metrics.failure('recoverable');metrics.failure('rate-limit');metrics.failure('recoverable');metrics.abort();
+  metrics.queueWait(10);metrics.queueWait(30);
+  for(let i=0;i<250;i++){monotonic+=i;metrics.recordCycle('scanner',i);}
+  metrics.series=4;metrics.candleHits=3;metrics.diskHits=2;
+  const stats=metrics.snapshot();
+  assert.deepEqual(stats.byFamily,{klines:1,tickers:1});
+  assert.equal(stats.requestDurations.klines.count,1);
+  assert.equal(stats.requestDurations.klines.p95Ms,12);
+  assert.equal(stats.requestDurations.tickers.averageMs,8);
+  assert.equal(stats.failures,3);assert.equal(stats.aborted,1);
+  assert.deepEqual(stats.errorsByType,{recoverable:2,'rate-limit':1});
+  assert.equal(stats.averageQueueWaitMs,20);assert.equal(stats.queueWaitP95Ms,30);assert.equal(stats.queueWaitMaxMs,30);
+  assert.equal(stats.cycles.scanner.count,200,'solo conserva las últimas 200 duraciones');
+  assert.equal(stats.cycles.scanner.lastMs,249);
+  assert.ok(stats.cycles.scanner.p95Ms>=238);
+  assert.equal(stats.series,4);assert.equal(stats.memoryHits,3);assert.equal(stats.diskHits,2);
+});
+
+test('F03: MarketService separa abortos de fallos y clasifica errores por tipo sin contar pausas previas',async()=>{
+  const service=new MarketService((async()=>new Response('no-json')) as typeof fetch,()=>10_000);
+  await assert.rejects(service.cached('/klines?symbol=AAA',0),{name:'MarketError'});
+  const afterFailure=service.metrics.snapshot();
+  assert.equal(afterFailure.failures,1);assert.equal(afterFailure.aborted,0);
+  assert.deepEqual(afterFailure.errorsByType,{incoherent:1});
+  assert.deepEqual(afterFailure.byFamily,{klines:1});
+  assert.equal(afterFailure.requestDurations.klines.count,1);
+
+  let fetchStarted:()=>void=()=>{};
+  const started=new Promise<void>(resolve=>{fetchStarted=resolve;});
+  const aborter=new MarketService(((url,init)=>{
+    fetchStarted();
+    return new Promise<Response>((resolve,reject)=>{
+      const signal=(init as RequestInit).signal;
+      signal?.addEventListener('abort',()=>reject(signal.reason ?? new DOMException('Aborted','AbortError')),{once:true});
+    });
+  }) as typeof fetch,()=>10_000);
+  const controller=new AbortController();
+  const pending=aborter.cached('/ticker/24hr',0,controller.signal);
+  await started;
+  controller.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+  const stats=aborter.metrics.snapshot();
+  assert.equal(stats.requests,1);assert.equal(stats.failures,0);assert.equal(stats.aborted,1);
+  assert.deepEqual(stats.errorsByType,{});
+  assert.deepEqual(stats.byFamily,{tickers:1});
+  assert.equal(stats.requestDurations.tickers.count,1);
 });

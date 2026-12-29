@@ -65,6 +65,7 @@ export class IndexedCandleStore implements CandleStorage {
       for(const chunk of [...chunks,...this.pending.values()])if(chunk.series===series&&Array.isArray(chunk.bars))for(const bar of chunk.bars)
         if(bar.time>=start&&bar.time<=end&&bar.time>=now-retention(interval)&&this.valid(bar,interval,now))bars.set(bar.time,bar);
       this.metrics.restoredCandles+=bars.size;
+      if(bars.size)this.metrics.diskHits++;
       return [...bars.values()].sort((a,b)=>a.time-b.time);
     }catch{this.fail();return [];}
   }

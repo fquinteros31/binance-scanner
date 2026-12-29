@@ -96,7 +96,7 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
       clearTimeout(timer);
       timer = setTimeout(() => { void cycle(); }, Math.max(0, delay));
     };
-    const cycle = async () => {
+    const runCycle = async () => {
       const q = search.toUpperCase().replace(/[-_/\s]/g, '');
       const watched = new Set(pinned);
       const candidates = [...tickersRef.current.values()].filter(t => (!cryptoOnlyModule(module)||!stockSymbols.has(t.symbol))&&(watched.has(t.symbol) || (+t.quoteVolume >= minVolume && (!q || t.symbol.includes(q))))).sort((a, b) => Number(watched.has(b.symbol)) - Number(watched.has(a.symbol)) || +b.quoteVolume - +a.quoteVolume);
@@ -133,6 +133,11 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
         setProgress({ done, total: candidates.length, failed });
       }
       schedule(15_000);
+    };
+    const cycle = async () => {
+      const started = performance.now();
+      try { await runCycle(); }
+      finally { marketClient.metrics.recordCycle('scanner', performance.now() - started); }
     };
     cycle();
     return () => { controller.abort(); clearTimeout(timer); };
