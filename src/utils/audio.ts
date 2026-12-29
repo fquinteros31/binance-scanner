@@ -1,7 +1,9 @@
 import { SoundTone } from '../types';
 
 let audioCtx: AudioContext | null = null;
+let soundDeliveries = 0;
 const activeGains = new Set<GainNode>();
+export function alertSoundDeliveries(): number { return soundDeliveries; }
 export function stopAlertSounds() {
   for (const gain of activeGains) gain.disconnect();
   activeGains.clear();
@@ -29,6 +31,7 @@ export function playAlertSound(tone: SoundTone = 'siren', volume = 0.8): void {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
+    soundDeliveries++;
 
     const gainNode = ctx.createGain();
     activeGains.add(gainNode);

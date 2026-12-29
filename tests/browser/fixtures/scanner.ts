@@ -38,6 +38,23 @@ export async function observeAudio(page: Page) {
   });
 }
 
+// Aísla los detectores rápidos para que una prueba de movimiento/inusuales pueda
+// atribuir cada entrega de audio a su propio detector.
+export async function isolateRapidAlerts(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('binance_scanner_rapid_drops_v2', JSON.stringify({ crypto: { enabled: false }, bstocks: { enabled: false } }));
+    localStorage.setItem('binance_scanner_rapid_rises_v1', JSON.stringify({ crypto: { enabled: false }, bstocks: { enabled: false } }));
+  });
+}
+
+export async function audioDeliveries(page: Page) {
+  return page.evaluate(async () => {
+    const modulePath = '/src/utils/audio.ts';
+    const audio = await import(modulePath);
+    return Number(audio.alertSoundDeliveries());
+  });
+}
+
 const intervalSize = (interval: string) => interval === '1d' ? DAY : interval === '1h' ? 3_600_000 : interval === '1m' ? 60_000 : 300_000;
 export function rawCandles(symbol: string, interval: string, limit: number, observedAt = Date.now(), range?: { start: number; end: number }) {
   const size = intervalSize(interval);
@@ -232,6 +249,7 @@ export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
       if (options.recovering && symbol === 'AAAUSDT' && interval === '5m') {
         for (let i = 0; i < 3; i++) {
           const bar = bars[bars.length - 4 + i];
+          if (!bar) continue;
           bar[2] = String([100.6, 100.8, 101.8][i]);
           bar[3] = String(99.1 + i * 0.1);
           bar[4] = String([100.2, 100.4, 101.5][i]);
@@ -264,9 +282,10 @@ export async function fixture(page: Page, options: ScannerFixtureOptions = {}) {
       patches.set(symbol, { lastPrice: quote.c, priceChangePercent: change, lowPrice: quote.l, highPrice: quote.h, openPrice: quote.o });
       send(JSON.stringify([quote]));
     },
-    update: async (price: string, change: string) => {
+    update: async (price: string, change: string, eventTime?: number) => {
       firstPrice = price; firstChange = change; omitted.delete('AAAUSDT');
-      send(JSON.stringify([miniTicker('AAAUSDT', price, change, 120, 100, '30000', firstVolume, options.now ? options.now() : await page.evaluate(() => Date.now()))]));
+      const observedAt = eventTime ?? (options.now ? options.now() : await page.evaluate(() => Date.now()));
+      send(JSON.stringify([miniTicker('AAAUSDT', price, change, 120, 100, '30000', firstVolume, observedAt)]));
     },
     updateMany: async (items: Array<{ symbol: string; price: string; change: string }>) => {
       const E = options.now ? options.now() : await page.evaluate(() => Date.now());

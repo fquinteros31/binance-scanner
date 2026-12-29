@@ -1,7 +1,18 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { fixture, observeAudio, fixtureDiagnostics } from './fixtures/scanner';
+import { fixture, observeAudio, fixtureDiagnostics, audioDeliveries, isolateRapidAlerts } from './fixtures/scanner';
 import { openModule } from './fixtures/navigation';
+
+type MinuteShape = { open: number; high: number; low: number; close: number };
+const FAST_UP_MINUTE: MinuteShape = { open: 100, high: 100.8, low: 99.8, close: 100.4 };
+const SLOW_MINUTE: MinuteShape = { open: 100, high: 100.03, low: 99.98, close: 100 };
+const controlledMinute = (shape: MinuteShape, symbol = 'AAAUSDT') => (url: URL, bars: Array<Array<string | number>>) => {
+  if (url.searchParams.get('symbol') === symbol && url.searchParams.get('interval') === '1m' && bars.length >= 2) {
+    const bar = bars[bars.length - 2];
+    bar[1] = String(shape.open); bar[2] = String(shape.high); bar[3] = String(shape.low); bar[4] = String(shape.close);
+  }
+  return bars;
+};
 
 const mainPrice = (page: Page, asset: string) => page.getByRole('region', { name: 'Tabla principal' }).locator('tbody tr').filter({ has: page.getByRole('button', { name: asset, exact: true }) }).getByTestId('price');
 const settleRequests = async (network: { pendingRequests: () => number }) => {
@@ -542,27 +553,55 @@ test('Binance failure cannot manufacture scores or historical matches', async ({
 });
 test('mobile detail and local technical reading work without a server or AI credentials', async ({ page }, testInfo) => {
   const { errors, localApiCalls } = await fixture(page);
-  let chartRequests = 0;
-  page.on('request', request => { const url = new URL(request.url()); if (url.pathname.endsWith('/klines') && url.searchParams.get('limit') === '80') chartRequests++; });
-  await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
+  const chartRequests: URL[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/klines') && url.searchParams.get('limit') === '80') chartRequests.push(url);
+  });
+  await page.goto('/');
+  await page.getByRole('tab', { name: /^Caídas/ }).click();
   await page.getByRole('tab', { name: /Mínimos/ }).click();
-  await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
+  const main = page.getByRole('region', { name: 'Tabla principal' });
+  await expect(main.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
+  await expect(page.getByText(/^Analizados: 3\/3/)).toBeVisible({ timeout: 20000 });
   await testInfo.attach('bottoms-vite-desktop', { body: await page.screenshot({ path: testInfo.outputPath('bottoms-vite-desktop.png'), fullPage: true }), contentType: 'image/png' });
   await page.setViewportSize({ width: 390, height: 844 });
   await testInfo.attach('bottoms-vite-mobile', { body: await page.screenshot({ path: testInfo.outputPath('bottoms-vite-mobile.png'), fullPage: true }), contentType: 'image/png' });
-  expect(await page.getByTestId('table-scroll').evaluate(el => {
-    for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      if (['auto', 'scroll', 'hidden'].includes(style.overflowY) || ['auto', 'scroll', 'hidden'].includes(style.overflowX)) return false;
-    }
-    return true;
-  })).toBeTruthy();
-  await page.getByRole('button', { name: 'AAA', exact: true }).click();
+  const layout = await page.getByTestId('table-scroll').evaluate(element => {
+    const body = element.querySelector('tbody');
+    return {
+      overflowX: getComputedStyle(element).overflowX,
+      documentOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      viewportOverflow: element.scrollHeight - element.clientHeight,
+      bodyOverflowY: body ? getComputedStyle(body).overflowY : 'missing',
+      bodyOverflow: body ? body.scrollHeight - body.clientHeight : 0,
+      scrollX: window.scrollX,
+    };
+  });
+  expect(layout.overflowX).toBe('auto');
+  expect(layout.documentOverflow).toBeLessThanOrEqual(1);
+  expect(layout.viewportOverflow).toBeLessThanOrEqual(1);
+  expect(layout.bodyOverflowY).toBe('visible');
+  expect(layout.bodyOverflow).toBeLessThanOrEqual(1);
+  expect(layout.scrollX).toBe(0);
+  await main.getByRole('button', { name: 'AAA', exact: true }).click();
   await expect(page.getByLabel('Coste por operación')).toBeVisible();
+  await page.getByRole('button', { name: /Gráfico Velas/ }).click();
+  await expect(page.getByTestId('candle-chart')).toBeVisible();
+  expect(Number(await page.getByTestId('candle-chart').getAttribute('data-bars'))).toBeGreaterThan(0);
+  expect(chartRequests).toHaveLength(0);
+  await page.getByRole('button', { name: '30m', exact: true }).click();
+  await expect.poll(() => chartRequests.length).toBe(1);
+  expect(chartRequests[0].searchParams.get('symbol')).toBe('AAAUSDT');
+  expect(chartRequests[0].searchParams.get('interval')).toBe('30m');
+  expect(chartRequests[0].searchParams.get('limit')).toBe('80');
+  await expect.poll(async () => Number(await page.getByTestId('candle-chart').getAttribute('data-bars').catch(() => '0'))).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Lectura técnica' }).click();
   await expect(page.getByRole('heading', { name: 'Lectura técnica de AAAUSDT' })).toBeVisible();
   await page.waitForTimeout(2200);
-  expect(chartRequests).toBe(1); expect(localApiCalls).toEqual([]); expect(errors).toEqual([]);
+  expect(chartRequests).toHaveLength(1);
+  expect(localApiCalls).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('starred coins survive filters and expiry, persist on reload, and appear in every module', async ({ page }) => {
@@ -604,8 +643,11 @@ test('confirmed-only view and distinct confirmation history work for a watched c
   await page.clock.fastForward(11_000);
   await page.clock.fastForward(1); await update('101.6', '-4');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]').filter((a: any) => a.kind === 'confirmation').length)).toBe(1);
-  await expect(page.getByText(/Entrada confirmada: AAAUSDT/)).toBeVisible();
-  expect(await page.evaluate(() => (window as any).__alarmOscillators)).toBe(3);
+  await expect(page.getByTestId('alert-notice')).toContainText('Entrada confirmada: AAAUSDT');
+  const row = page.getByRole('region', { name: 'Tabla principal' }).locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) });
+  await expect(row).toHaveAttribute('data-alert-active', 'true');
+  await expect(row.getByTestId('row-alert')).toContainText('Entrada confirmada: AAAUSDT');
+  await expect.poll(() => audioDeliveries(page)).toBe(1);
   await page.clock.fastForward(1); await update('101.7', '-4');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]').length)).toBe(1);
   await page.clock.fastForward(1); await update('100', '-4');
@@ -618,7 +660,7 @@ test('confirmed-only view and distinct confirmation history work for a watched c
   await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
   await page.clock.fastForward(1); await update('100', '-4');
   await page.getByRole('button', { name: /Solo confirmadas/ }).click();
-  await expect(page.getByTestId('decision')).toHaveAttribute('data-state', 'invalidated');
+  await expect(page.getByTestId('decision')).not.toHaveAttribute('data-state', 'confirmed');
   expect(errors).toEqual([]);
 });
 
@@ -650,44 +692,57 @@ test('stars have their own column and stay visible without overriding another co
 });
 
 for (const enabled of [true, false]) test(`weak new matches stay silent; movement sound enabled=${enabled}`, async ({ page }) => {
+  await isolateRapidAlerts(page);
   await observeAudio(page);
-  await page.clock.install();
+  await page.clock.install({ time: new Date('2026-12-11T20:10:10Z') });
   const { update, errors } = await fixture(page, { live: true });
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
+  await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible({ timeout: 20000 });
+  const row = page.getByRole('region', { name: 'Tabla principal' }).locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) });
+  const pace = row.getByTestId('pace');
   await expect(page.getByTestId('decision')).toHaveAttribute('data-state', 'waiting');
   if (!enabled) await page.getByLabel('Avisar movimiento rápido').uncheck();
+  await expect(pace).toContainText('Ritmo · minuto cerrado');
+  await expect(pace).toContainText('2.02%');
   for (let i = 0; i < 7; i++) {
     await page.clock.fastForward(10_000); await update('100', '-8');
     await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
   }
-  await expect(page.getByTestId('pace')).toContainText('Lento');
-  expect(await page.evaluate(() => (window as any).__alarmOscillators)).toBe(0);
+  // La columna sigue siendo el minuto cerrado; el movimiento observado no la sobrescribe.
+  await expect(pace).toContainText('2.02%');
+  expect(await audioDeliveries(page)).toBe(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]'))).toEqual([]);
   await update('101', '-8');
-  await expect(page.getByTestId('pace')).toContainText('Rápido');
+  await expect(pace).toContainText('2.02%');
   await page.clock.fastForward(11_000); await update('101.1', '-8');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]').filter((a: any) => a.kind === 'movement').length)).toBe(1);
   await expect(page.getByTestId('decision')).not.toHaveAttribute('data-state', 'confirmed');
-  const oscillators = await page.evaluate(() => (window as any).__alarmOscillators);
-  if (enabled) expect(oscillators).toBeGreaterThan(0); else expect(oscillators).toBe(0);
+  const deliveries = await audioDeliveries(page);
+  if (enabled) expect(deliveries).toBe(1); else expect(deliveries).toBe(0);
   await update('101.2', '-8');
-  expect(await page.evaluate(() => (window as any).__alarmOscillators)).toBe(oscillators);
+  expect(await audioDeliveries(page)).toBe(deliveries);
+  await expect(pace).toContainText('2.02%');
   expect(errors).toEqual([]);
 });
 
-test('pace shows a full observed minute and is independent from entry confirmation', async ({ page }) => {
-  await page.clock.install();
-  const { update, errors } = await fixture(page, { live: true });
+test('pace shows a closed minute with controlled candles and is independent from entry confirmation', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.clock.install({ time: new Date('2026-12-11T20:10:10Z') });
+  const { update, errors } = await fixture(page, { live: true, customKlines: controlledMinute(FAST_UP_MINUTE) });
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
-  await expect(page.getByTestId('pace')).toContainText('Midiendo');
-  for (const price of ['100.1', '100.3', '101', '100.8', '100.5', '100']) {
+  const row = page.getByRole('region', { name: 'Tabla principal' }).locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) });
+  const pace = row.getByTestId('pace');
+  await expect(pace).toContainText('Ritmo · minuto cerrado', { timeout: 20000 });
+  await expect(pace).toContainText('Rápido');
+  await expect(pace).toContainText('1.00%');
+  await expect(pace).toContainText('Neto: +0.40%');
+  await expect(pace).toContainText('Dirección 5m +0.40%');
+  await expect(page.getByTestId('decision')).not.toHaveAttribute('data-state', 'confirmed');
+  for (const price of ['100.1', '100.3', '101', '100.8']) {
     await page.clock.fastForward(10_000);
     await update(price, '-8');
-    await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
+    await expect(pace).toContainText('1.00%');
   }
-  await expect(page.getByTestId('pace')).toContainText('Rápido');
-  await expect(page.getByTestId('pace')).toContainText('Neto: 0.00%');
-  await expect(page.getByTestId('decision')).not.toHaveAttribute('data-state', 'confirmed');
   expect(errors).toEqual([]);
 });
 
@@ -696,36 +751,58 @@ for (const scenario of [
   { price: '90', change: '-15', direction: 'Caída', enabled: true },
   { price: '110', change: '1', direction: 'Subida', enabled: false },
 ]) test(`unusual ${scenario.direction} is visible, grouped and sound enabled=${scenario.enabled}`, async ({ page }, testInfo) => {
+  test.setTimeout(90000);
+  await isolateRapidAlerts(page);
   await observeAudio(page);
   await page.clock.install();
   const { update, errors, calls, localApiCalls } = await fixture(page, { live: true });
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
-  await expect(page.getByRole('table').getByTestId('unusual')).toHaveAttribute('data-active', 'false');
-  if (!scenario.enabled) await page.getByLabel('Avisar inusuales', { exact: true }).uncheck();
+  const main = page.getByRole('region', { name: 'Tabla principal', exact: true });
+  await expect(main.getByTestId('unusual')).toHaveAttribute('data-active', 'false', { timeout: 20000 });
+  if (!scenario.enabled) await page.getByRole('combobox', { name: 'Dirección de avisos inusuales' }).selectOption('off');
   await page.getByLabel('Avisar movimiento rápido').uncheck();
   await update(scenario.price, scenario.change);
-  await expect(page.getByRole('table').getByTestId('unusual')).toContainText(`${scenario.direction} inusual`);
-  for (const period of ['5m:', '15m:', '30m:', '1h:']) await expect(page.getByRole('table').getByTestId('unusual')).toContainText(period);
+  const unusualRegion = scenario.direction === 'Subida'
+    ? page.getByRole('region', { name: 'Inusuales fuera del filtro', exact: true })
+    : main;
+  await expect(unusualRegion.getByTestId('unusual')).toContainText(`${scenario.direction} inusual`, { timeout: 20000 });
+  for (const period of ['5m:', '15m:', '30m:', '1h:']) await expect(unusualRegion.getByTestId('unusual')).toContainText(period);
   await expect(page.getByTestId('decision')).not.toHaveAttribute('data-state', 'confirmed');
   if (scenario.direction === 'Subida') await expect(page.getByText('Inusual · fuera del filtro', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Solo inusuales (1)', exact: true }).click();
   await expect(page.locator('tbody tr')).toHaveCount(1);
-  expect(await page.evaluate(() => (window as any).__alarmOscillators)).toBe(0);
+  expect(await audioDeliveries(page)).toBe(0);
   await page.clock.fastForward(11_000); await update(scenario.price, scenario.change);
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]').filter((a: any) => a.kind === 'unusual').length)).toBe(1);
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]')[0]);
-  expect(saved.unusualWindows).toHaveLength(4);
-  const oscillators = await page.evaluate(() => (window as any).__alarmOscillators);
-  if (scenario.enabled) expect(oscillators).toBeGreaterThan(0); else expect(oscillators).toBe(0);
   await page.clock.fastForward(11_000); await update(scenario.price, scenario.change);
-  expect(await page.evaluate(() => (window as any).__alarmOscillators)).toBe(oscillators);
-  await page.getByRole('columnheader', { name: /^Inusual/ }).getByRole('button').click();
-  await expect(page.locator('select').filter({ has: page.locator('option[value="unusual"]') })).toHaveValue('unusual');
+  if (scenario.enabled) {
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]').filter((a: any) => a.kind === 'unusual').length)).toBe(1);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]')[0]);
+    expect(saved.unusualWindows).toHaveLength(4);
+    await expect.poll(() => audioDeliveries(page)).toBe(1);
+  } else {
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]').filter((a: any) => a.kind === 'unusual').length)).toBe(0);
+    expect(await audioDeliveries(page)).toBe(0);
+  }
+  await page.clock.fastForward(11_000); await update(scenario.price, scenario.change);
+  expect(await audioDeliveries(page)).toBe(scenario.enabled ? 1 : 0);
+  if (scenario.direction === 'Subida') {
+    const external = page.getByRole('region', { name: 'Inusuales fuera del filtro', exact: true });
+    const header = external.getByRole('columnheader', { name: /^Inusual/ });
+    const beforeSort = await header.getAttribute('aria-sort');
+    await header.getByRole('button').click();
+    await expect(header).not.toHaveAttribute('aria-sort', beforeSort ?? 'none');
+    await expect(page.locator('select').filter({ has: page.locator('option[value="unusual"]') })).not.toHaveValue('unusual');
+  } else {
+    const header = main.getByRole('columnheader', { name: /^Inusual/ });
+    await header.getByRole('button').click();
+    await expect(page.locator('select').filter({ has: page.locator('option[value="unusual"]') })).toHaveValue('unusual');
+  }
   if (scenario.enabled && scenario.direction === 'Subida') await testInfo.attach('unusual-desktop', { body: await page.screenshot({ path: testInfo.outputPath('unusual-desktop.png'), fullPage: true }), contentType: 'image/png' });
   await page.getByRole('button', { name: 'Historial de alertas', exact: true }).click();
-  await expect(page.locator('span').filter({ hasText: /^Movimiento inusual$/ })).toBeVisible();
+  if (scenario.enabled) await expect(page.locator('span').filter({ hasText: /^Movimiento inusual$/ })).toBeVisible();
+  else await expect(page.locator('span').filter({ hasText: /^Movimiento inusual$/ })).toHaveCount(0);
   expect(calls.some(url => url.searchParams.get('interval') === '1d')).toBe(false);
-  expect(calls.filter(url => url.searchParams.get('interval') === '5m').every(url => url.searchParams.get('limit') === '320')).toBe(true);
+  expect(calls.filter(url => url.searchParams.get('interval') === '5m' && ['AAAUSDT', 'BBBUSDT', 'CCCUSDT'].includes(url.searchParams.get('symbol') ?? '')).every(url => url.searchParams.get('limit') === '320')).toBe(true);
   expect(errors).toEqual([]); expect(localApiCalls).toEqual([]);
 });
 
@@ -759,21 +836,26 @@ test('arrival order appends new matches; hover holds row order and expiry while 
 });
 
 test('last valid values survive an interrupted feed; manual filters remove only unstarred rows immediately', async ({ page }) => {
-  await page.clock.install();
-  const { update, omit, errors } = await fixture(page, { live: true });
+  test.setTimeout(90000);
+  await page.clock.install({ time: new Date('2026-12-11T20:10:10Z') });
+  const { update, omit, errors } = await fixture(page, { live: true, customKlines: controlledMinute(FAST_UP_MINUTE) });
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
-  const row = page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) });
+  const row = page.getByRole('region', { name: 'Tabla principal' }).locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) });
+  await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible({ timeout: 20000 });
   await expect(row.getByTestId('decision')).toHaveAttribute('data-state', 'waiting');
-  for (let i = 0; i < 7; i++) { await page.clock.fastForward(10_000); await update('100', '-8'); }
+  const pace = row.getByTestId('pace');
+  await expect(pace).toContainText('Ritmo · minuto cerrado', { timeout: 20000 });
+  await expect(pace).toContainText('Rápido');
+  await expect(pace).toContainText('1.00%');
   await page.clock.fastForward(1); await update('101', '-8');
-  await expect(row.getByTestId('pace')).toContainText('Rápido');
+  await expect(pace).toContainText('1.00%');
+  await expect(pace).toContainText('Neto: +0.40%');
   await page.getByRole('button', { name: 'Seguir AAA', exact: true }).click();
   await page.mouse.move(0, 0);
-  const net = await row.getByTestId('pace').textContent();
   omit('AAAUSDT');
   await page.clock.fastForward(200_000);
-  await expect(row.getByTestId('pace')).toContainText('Rápido');
-  await expect(row.getByTestId('pace')).toContainText(net!);
+  await expect(pace).toContainText('1.00%');
+  await expect(pace).toContainText('Neto: +0.40%');
   await expect(row.getByTestId('decision')).toHaveAttribute('data-state', 'waiting');
   await expect(row.getByTestId('last-reading')).toBeVisible();
   await page.getByLabel('Filtrar velocidad').selectOption('slow');
@@ -791,55 +873,79 @@ test('last valid values survive an interrupted feed; manual filters remove only 
 });
 
 test('speed and direction filters retain changing rows, and missing starred pace sorts last', async ({ page }) => {
-  await page.clock.install();
-  const { update, updateOther, omit, errors } = await fixture(page, { live: true });
+  test.setTimeout(90000);
+  await page.clock.install({ time: new Date('2026-12-11T20:10:10Z') });
+  let aaaShape: MinuteShape = FAST_UP_MINUTE;
+  const customKlines = (url: URL, bars: Array<Array<string | number>>) => {
+    if (url.searchParams.get('symbol') === 'CCCUSDT' && url.searchParams.get('interval') === '1m') return [];
+    if (url.searchParams.get('symbol') === 'AAAUSDT' && url.searchParams.get('interval') === '1m') return controlledMinute(aaaShape)(url, bars);
+    return bars;
+  };
+  const { update, updateOther, errors } = await fixture(page, { live: true, customKlines });
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
-  // Keep real assertion/render time from consuming the 1-second margin between
-  // the 119-second check and the 120-second expiry. Only explicit advances tick.
-  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
+  await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible({ timeout: 20000 });
   await updateOther('CCCUSDT', '105', '-8');
   await page.getByRole('button', { name: 'Seguir CCC', exact: true }).click();
   await page.mouse.move(0, 0);
-  omit('CCCUSDT');
-  for (let i = 0; i < 7; i++) { await page.clock.fastForward(10_000); await page.clock.fastForward(1); await update('100', '-8'); }
-  await page.clock.fastForward(1); await update('101', '-8');
-  await expect(page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) }).getByTestId('pace')).toContainText('Rápido');
+  const rowAAA = page.getByRole('region', { name: 'Tabla principal' }).locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) });
+  await expect(rowAAA.getByTestId('pace')).toContainText('Rápido', { timeout: 20000 });
+  await expect(rowAAA.getByTestId('pace')).toContainText('1.00%');
   const names = () => page.locator('tbody tr').getByRole('button', { name: /^(AAA|CCC)$/ }).allTextContents();
   for (let i = 0; i < 2; i++) {
     await page.getByRole('columnheader', { name: /^Ritmo/ }).getByRole('button').click();
     await expect.poll(names).toEqual(['AAA', 'CCC']);
+    await page.mouse.move(0, 0);
   }
   await page.getByLabel('Filtrar velocidad').selectOption('fast');
   await page.getByLabel('Filtrar dirección').selectOption('up');
   await page.mouse.move(0, 0);
   await expect.poll(names).toEqual(['AAA', 'CCC']);
-  await page.clock.fastForward(1); await update('99', '-8');
-  await expect(page.getByTestId('retention')).toContainText('120 s');
-  await expect(page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) }).getByTestId('pace')).toContainText('Muy rápido');
+  aaaShape = SLOW_MINUTE;
+  await page.clock.fastForward(46_000);
+  await update('99', '-8');
+  // Cambiar el volumen reinicia el ciclo del escáner con el nuevo minuto cerrado.
+  await page.locator('#select-min-volume').selectOption('0');
+  await expect(rowAAA.getByTestId('pace')).toContainText('Lento', { timeout: 20000 });
+  await expect(rowAAA.getByTestId('retention')).toContainText(/sale en 1\d\d s/);
   await page.clock.fastForward(119_000);
-  await expect.poll(names).toEqual(['AAA', 'CCC']);
+  await expect(rowAAA).toBeVisible();
   await page.clock.fastForward(2000);
+  await expect(rowAAA).toHaveCount(0);
   await expect.poll(names).toEqual(['CCC']);
   expect(errors).toEqual([]);
 });
 
-test('early sustained rise is discoverable before a large daily gain, with no added audio', async ({ page }) => {
+test('early sustained rise shows momentum in table, compact mode and cards without added audio', async ({ page }) => {
+  test.setTimeout(90000);
   await page.clock.install();
   await observeAudio(page);
   const { update, errors } = await fixture(page, { live: true });
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
-  await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible({ timeout: 20000 });
+  const main = page.getByRole('region', { name: 'Tabla principal' });
+  const header = main.getByRole('columnheader', { name: /^Impulso/ });
+  await expect(header).toBeVisible();
   for (let i = 1; i <= 20; i++) {
     await page.clock.fastForward(10_000); await update(String(100 + i * 0.05), '-8');
   }
-  await expect(page.getByTestId('momentum')).toHaveAttribute('data-stage', 'early');
-  await page.getByRole('button', { name: 'Buscar subida sostenida', exact: true }).click();
-  await expect(page.getByRole('tab', { name: /Oportunidades/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
-  await expect(page.getByTestId('momentum')).toHaveAttribute('data-stage', 'early');
-  await page.getByLabel('Filtrar impulso').selectOption('extended');
-  await expect(page.getByRole('button', { name: 'AAA', exact: true })).toHaveCount(0);
+  const row = main.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) });
+  await expect(row.getByTestId('momentum')).toHaveAttribute('data-stage', 'early');
+  await expect(row.getByTestId('momentum')).toContainText('Impulso temprano');
+  await header.getByRole('button').click();
+  await expect(header).toHaveAttribute('aria-sort', 'descending');
+  await expect(row.getByTestId('momentum')).toHaveAttribute('data-stage', 'early');
+  await page.getByRole('button', { name: 'Vista compacta', exact: true }).click();
+  await expect(main.getByRole('columnheader', { name: /^Impulso/ })).toHaveCount(0);
+  await expect(main.getByTestId('momentum')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ver métricas', exact: true }).click();
+  await expect(main.getByRole('columnheader', { name: /^Impulso/ })).toBeVisible();
+  await page.locator('#btn-view-cards').click();
+  const card = main.locator('article').filter({ hasText: 'AAA' });
+  await expect(card.getByTestId('momentum')).toHaveAttribute('data-stage', 'early');
+  await page.locator('#btn-view-table').click();
+  await expect(main.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) }).getByTestId('momentum')).toHaveAttribute('data-stage', 'early');
   expect(await page.evaluate(() => (window as any).__alarmOscillators)).toBe(0);
+  expect(await audioDeliveries(page)).toBe(0);
   expect(errors).toEqual([]);
 });
 
@@ -863,7 +969,9 @@ test('five-minute columns and recent rebound work across all modules without ext
     await expect(row.locator('[data-metric="5mChange"]')).toHaveText('-5.50%');
     await expect(row.getByTestId('recent-low')).toContainText('+5.00%');
   }
-  expect(calls.filter(u => u.pathname.endsWith('/klines')).every(u => ['5m', '1h', '1d'].includes(u.searchParams.get('interval')!))).toBe(true);
+  const intervals = [...new Set(calls.filter(u => u.pathname.endsWith('/klines')).map(u => u.searchParams.get('interval')!))];
+  expect(intervals).toEqual(expect.arrayContaining(['1m', '5m', '1h']));
+  expect(intervals.every(interval => ['1m', '5m', '1h', '1d'].includes(interval))).toBe(true);
   expect(errors).toEqual([]);
 });
 

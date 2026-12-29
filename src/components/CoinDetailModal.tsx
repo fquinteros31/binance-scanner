@@ -511,7 +511,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                     No se pudieron cargar las velas en este momento.
                   </div>
                 ) : (
-                  <div className="h-full flex items-end gap-1 pt-6 overflow-x-auto">
+                  <div data-testid="candle-chart" data-bars={klines.length} className="h-full flex items-end gap-1 pt-6 overflow-x-auto">
                     {klines.map((k, i) => {
                       const minK = Math.min(...klines.map((x) => x.low));
                       const maxK = Math.max(...klines.map((x) => x.high));
