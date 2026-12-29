@@ -698,3 +698,241 @@ test('daily summaries compact quiet days and extreme timestamp runs without hidi
   const extreme=dailySummaryRows(dates[0],dates[0],extremeBars,now)[0];
   assert.match(extreme,/3 velas 1m/);assert.match(extreme,/10:34/);assert.doesNotMatch(extreme,/4 velas 1m/);
 });
+
+
+
+const H03_REFERENCE = {
+  "bloque": [
+    {
+      "name": "reporte_bstocks_resumen_rapido_20261019_20261019_h1200_parte_000001.md",
+      "lines": [
+        "# bStocks · resumen rápido por bloques — Parte 000001",
+        "## [COINBUSDT](https://www.binance.com/en/trade/COINB_USDT?type=spot) — Coinbase",
+        "### Resumen por ventana",
+        "| Ventana | Inicio Chile | Fin exclusivo Chile | Estado | Cobertura 1m | Apertura | Máximo | Mínimo | Cierre | Variación % | Máx. subida % | Máx. caída % | Desde mínimo % | Primer máximo (1m) | Primer mínimo (1m) | Volumen USDT | Bloques originales |",
+        "|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---:|---:|",
+        "| 12h | 2026-10-19 00:00 (UTC−03:00) | 2026-10-19 12:00 (UTC−03:00) | COMPLETO | 720/720 | 100 | 101 | 99 | 100 | 0.00% | 1.00% | -1.00% | 1.01% | 2026-10-19 00:00 (UTC−03:00) | 2026-10-19 00:00 (UTC−03:00) | 72000 | 1 |",
+        "| 12h | 2026-10-19 12:00 (UTC−03:00) | 2026-10-20 00:00 (UTC−03:00) | COMPLETO | 720/720 | 100 | 101 | 99 | 100 | 0.00% | 1.00% | -1.00% | 1.01% | 2026-10-19 12:00 (UTC−03:00) | 2026-10-19 12:00 (UTC−03:00) | 72000 | 1 |",
+        "### Control de calidad",
+        "| Símbolo | Resolución | Velas obtenidas | Velas esperadas | Volumen cero | Datos faltantes | Motivo | Primer timestamp | Último timestamp |",
+        "|---|---|---:|---:|---:|---:|---|---|---|",
+        "| COINBUSDT | 1m | 1440 | 1440 | 0 | 0 | OK | 2026-10-19 03:00:00 UTC | 2026-10-20 02:59:00 UTC |"
+      ]
+    }
+  ],
+  "resumenDiario": [
+    {
+      "name": "reporte_bstocks_resumen_diario_1030_1029_20260929_20260929_h1200_parte_000001.md",
+      "lines": [
+        "# bStocks · resumen diario 10:30–10:29 (Chile) — Parte 000001",
+        "## [COINBUSDT](https://www.binance.com/en/trade/COINB_USDT?type=spot) — Coinbase",
+        "### Resumen diario",
+        "| Fecha inicial CL (10:30) | Estado | Apertura | Máximo | Mínimo | Cierre | Día % | Máx. subida desde apertura % | Máx. caída desde apertura % | Desde mínimo % | Desde máximo % | Rango mín→máx % | Hora(s) mínimo CL | Hora(s) máximo CL | Orden extremos | Volumen USDT | Días originales |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---:|---:|",
+        "| 2026-09-29 | COMPLETO | 100 | 101 | 99 | 100 | 0.00% | 1.00% | -1.00% | 1.01% | -0.99% | 2.02% | 2026-09-29 10:30 (UTC−03:00) → 2026-09-30 10:29 (UTC−03:00) (1440 velas 1m) | 2026-09-29 10:30 (UTC−03:00) → 2026-09-30 10:29 (UTC−03:00) (1440 velas 1m) | NO_VERIFICABLE | 144000 | 1 |",
+        "### Control de calidad",
+        "| Símbolo | Resolución | Velas obtenidas | Velas esperadas | Volumen cero | Datos faltantes | Motivo | Primer timestamp | Último timestamp |",
+        "|---|---|---:|---:|---:|---:|---|---|---|",
+        "| COINBUSDT | 1m | 1440 | 1440 | 0 | 0 | OK | 2026-09-29 13:30:00 UTC | 2026-09-30 13:29:00 UTC |"
+      ]
+    }
+  ],
+  "general": [
+    {
+      "name": "reporte_bstocks_15s_20260929_20260929_h1200_parte_000001.md",
+      "lines": [
+        "# Reporte general de bStocks · OHLC 15s — Parte 000001",
+        "## [COINBUSDT](https://www.binance.com/en/trade/COINB_USDT?type=spot) — Coinbase",
+        "### Datos OHLC cada 15 segundos",
+        "| Fecha Chile | Inicio Chile | Fin exclusivo Chile | Inicio UTC | Apertura (Open) | Máximo (High) | Mínimo (Low) | Cierre (Close) | Volumen base | Cobertura fuente | Estado | Primer máximo Chile / UTC | Primer mínimo Chile / UTC | Orden extremos (primera aparición) | Intervalos originales |",
+        "|---|---|---|---|---:|---:|---:|---:|---:|---|---|---|---|---|---:|",
+        "| 2026-09-29 | 09:30:00 | 2026-09-29 09:30:15 | 2026-09-29 12:30:00 UTC | 100 | 103 | 97 | 101 | 30 | 15/15 | COMPLETO | 2026-09-29 09:30:01 / 2026-09-29 12:30:01 UTC | 2026-09-29 09:30:01 / 2026-09-29 12:30:01 UTC | NO_DETERMINABLE_EN_1S | 1 |",
+        "| 2026-09-29 | 09:30:15 | 2026-09-29 09:30:30 | 2026-09-29 12:30:15 UTC | 100 | 103 | 97 | 101 | 30 | 15/15 | COMPLETO | 2026-09-29 09:30:15 / 2026-09-29 12:30:15 UTC | 2026-09-29 09:30:15 / 2026-09-29 12:30:15 UTC | NO_DETERMINABLE_EN_1S | 1 |",
+        "| 2026-09-29 | 09:30:30 | 2026-09-29 09:30:45 | 2026-09-29 12:30:30 UTC | 100 | 103 | 97 | 101 | 30 | 15/15 | COMPLETO | 2026-09-29 09:30:31 / 2026-09-29 12:30:31 UTC | 2026-09-29 09:30:31 / 2026-09-29 12:30:31 UTC | NO_DETERMINABLE_EN_1S | 1 |",
+        "| 2026-09-29 | 09:30:45 | 2026-09-29 09:31:00 | 2026-09-29 12:30:45 UTC | 100 | 103 | 97 | 101 | 30 | 15/15 | COMPLETO | 2026-09-29 09:30:45 / 2026-09-29 12:30:45 UTC | 2026-09-29 09:30:45 / 2026-09-29 12:30:45 UTC | NO_DETERMINABLE_EN_1S | 1 |",
+        "### Precios de referencia",
+        "| Fecha | Hora CLT/CLST | Hora UTC | Open | High | Low | Close | Volumen |",
+        "|---|---|---|---:|---:|---:|---:|---:|",
+        "| 2026-09-29 | 02:00:00 | 2026-09-29 05:00:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 04:30:00 | 2026-09-29 07:30:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 10:00:00 | 2026-09-29 13:00:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 10:30:00 | 2026-09-29 13:30:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 10:35:00 | 2026-09-29 13:35:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 10:45:00 | 2026-09-29 13:45:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 11:30:00 | 2026-09-29 14:30:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 12:30:00 | 2026-09-29 15:30:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 12:45:00 | 2026-09-29 15:45:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 13:00:00 | 2026-09-29 16:00:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 13:20:00 | 2026-09-29 16:20:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 16:00:00 | 2026-09-29 19:00:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 17:00:00 | 2026-09-29 20:00:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 22:00:00 | 2026-09-30 01:00:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 22:30:00 | 2026-09-30 01:30:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "| 2026-09-29 | 22:45:00 | 2026-09-30 01:45:00 UTC | 100 | 102 | 98 | 101 | 2 |",
+        "### Control de calidad",
+        "| Símbolo | Resolución | Velas obtenidas | Velas esperadas | Volumen cero | Datos faltantes | Motivo | Primer timestamp | Último timestamp |",
+        "|---|---|---:|---:|---:|---:|---|---|---|",
+        "| COINBUSDT | 1m | 16 | 16 | 0 | 0 | OK | 2026-09-29 05:00:00 UTC | 2026-09-30 01:45:00 UTC |",
+        "| COINBUSDT | 1s | 60 | 60 | 0 | 0 | OK | 2026-09-29 12:30:00 UTC | 2026-09-29 12:30:59 UTC |"
+      ]
+    }
+  ],
+  "crypto": [
+    {
+      "name": "reporte_crypto_20260929_20260929_h1200_parte_000001.md",
+      "lines": [
+        "# Reporte crypto + crypto proxies — Parte 000001",
+        "## [COINBUSDT](https://www.binance.com/en/trade/COINB_USDT?type=spot) — Coinbase Global (COIN)",
+        "### Datos minuto a minuto",
+        "| Fecha | Hora CLT/CLST | Hora UTC | Open | High | Low | Close | Volumen | Fin exclusivo Chile | Fin exclusivo UTC | Filas originales | Agrupación |",
+        "|---|---|---|---:|---:|---:|---:|---:|---|---|---:|---|",
+        "### Precios de referencia",
+        "| Fecha | Hora CLT/CLST | Hora UTC | Open | High | Low | Close | Volumen |",
+        "|---|---|---|---:|---:|---:|---:|---:|",
+        "| 2026-09-29 | 00:00:00 | 2026-09-29 03:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 00:30:00 | 2026-09-29 03:30:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 04:40:00 | 2026-09-29 07:40:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 05:00:00 | 2026-09-29 08:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 06:00:00 | 2026-09-29 09:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 08:00:00 | 2026-09-29 11:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 10:00:00 | 2026-09-29 13:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 10:30:00 | 2026-09-29 13:30:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 13:00:00 | 2026-09-29 16:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 14:00:00 | 2026-09-29 17:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 15:00:00 | 2026-09-29 18:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 16:00:00 | 2026-09-29 19:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 17:00:00 | 2026-09-29 20:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 20:30:00 | 2026-09-29 23:30:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 23:00:00 | 2026-09-30 02:00:00 UTC | - | - | - | - | - |",
+        "### Control de calidad",
+        "| Símbolo | Resolución | Velas obtenidas | Velas esperadas | Volumen cero | Datos faltantes | Motivo | Primer timestamp | Último timestamp |",
+        "|---|---|---:|---:|---:|---:|---|---|---|",
+        "| COINBUSDT | 1m | 0 | 370 | 0 | 370 | SIMBOLO_NO_LISTADO_EN_ESE_PERIODO | - | - |"
+      ]
+    }
+  ],
+  "sesionNocturna": [
+    {
+      "name": "reporte_bstocks_14400s_20260929_20260929_h1200_parte_000001.md",
+      "lines": [
+        "# Reporte general de bStocks · OHLC 14400s — Parte 000001",
+        "## [COINBUSDT](https://www.binance.com/en/trade/COINB_USDT?type=spot) — Coinbase",
+        "### Datos OHLC cada 14400 segundos",
+        "| Fecha Chile | Inicio Chile | Fin exclusivo Chile | Inicio UTC | Apertura (Open) | Máximo (High) | Mínimo (Low) | Cierre (Close) | Volumen base | Cobertura fuente | Estado | Primer máximo Chile / UTC | Primer mínimo Chile / UTC | Orden extremos (primera aparición) | Intervalos originales |",
+        "|---|---|---|---|---:|---:|---:|---:|---:|---|---|---|---|---|---:|",
+        "| 2026-09-29 | 22:00:00 | 2026-09-30 02:00:00 | 2026-09-30 01:00:00 UTC | - | - | - | - | - | 0/14400 | SIN_DATOS | - | - | NO_VERIFICABLE | 1 |",
+        "| 2026-09-30 | 02:00:00 | 2026-09-30 02:01:00 | 2026-09-30 05:00:00 UTC | - | - | - | - | - | 0/60 | SIN_DATOS | - | - | NO_VERIFICABLE | 1 |",
+        "### Precios de referencia",
+        "| Fecha | Hora CLT/CLST | Hora UTC | Open | High | Low | Close | Volumen |",
+        "|---|---|---|---:|---:|---:|---:|---:|",
+        "| 2026-09-29 | 02:00:00 | 2026-09-29 05:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 04:30:00 | 2026-09-29 07:30:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 10:00:00 | 2026-09-29 13:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 10:30:00 | 2026-09-29 13:30:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 10:35:00 | 2026-09-29 13:35:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 10:45:00 | 2026-09-29 13:45:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 11:30:00 | 2026-09-29 14:30:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 12:30:00 | 2026-09-29 15:30:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 12:45:00 | 2026-09-29 15:45:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 13:00:00 | 2026-09-29 16:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 13:20:00 | 2026-09-29 16:20:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 16:00:00 | 2026-09-29 19:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 17:00:00 | 2026-09-29 20:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 22:00:00 | 2026-09-30 01:00:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 22:30:00 | 2026-09-30 01:30:00 UTC | - | - | - | - | - |",
+        "| 2026-09-29 | 22:45:00 | 2026-09-30 01:45:00 UTC | - | - | - | - | - |",
+        "### Control de calidad",
+        "| Símbolo | Resolución | Velas obtenidas | Velas esperadas | Volumen cero | Datos faltantes | Motivo | Primer timestamp | Último timestamp |",
+        "|---|---|---:|---:|---:|---:|---|---|---|",
+        "| COINBUSDT | 1m | 0 | 13 | 0 | 13 | SIMBOLO_NO_LISTADO_EN_ESE_PERIODO | - | - |",
+        "| COINBUSDT | 1s | 0 | 14460 | 0 | 14460 | SIMBOLO_NO_LISTADO_EN_ESE_PERIODO | - | - |"
+      ]
+    }
+  ],
+  "tipoAntiguo": [
+    {
+      "name": "reporte_bstocks_0930_0931_1s_20260814_20260814_h1200_parte_000001.md",
+      "lines": [
+        "# bStocks 09:30–09:31 segundo a segundo — Parte 000001",
+        "## [COINBUSDT](https://www.binance.com/en/trade/COINB_USDT?type=spot) — Coinbase",
+        "### Datos segundo a segundo",
+        "| Fecha | Hora CLT/CLST | Hora UTC | Open | High | Low | Close | Volumen | Fin exclusivo Chile | Fin exclusivo UTC | Filas originales | Agrupación |",
+        "|---|---|---|---:|---:|---:|---:|---:|---|---|---:|---|",
+        "| 2026-08-14 | 09:30:00 | 2026-08-14 13:30:00 UTC | 100 | 102 | 98 | 101 | 2 | 2026-08-14 09:30:01 | 2026-08-14 13:30:01 UTC | 1 | INDIVIDUAL |",
+        "| 2026-08-14 | 09:30:01 | 2026-08-14 13:30:01 UTC | 101 | 103 | 97 | 101 | 2 | 2026-08-14 09:30:02 | 2026-08-14 13:30:02 UTC | 1 | INDIVIDUAL |",
+        "### Control de calidad",
+        "| Símbolo | Resolución | Velas obtenidas | Velas esperadas | Volumen cero | Datos faltantes | Motivo | Primer timestamp | Último timestamp |",
+        "|---|---|---:|---:|---:|---:|---|---|---|",
+        "| COINBUSDT | 1s | 2 | 60 | 0 | 58 | GAP_API | 2026-08-14 13:30:00 UTC | 2026-08-14 13:30:01 UTC |"
+      ]
+    }
+  ]
+};
+const h03Flat = (at: number, size: number) => [at, '100', '101', '99', '100', '1', at + size - 1, '100', 1, '1', '50', '0'];
+const h03Varying = (at: number, size: number, index = 0) => [at, String(100 + (index % 3)), String(102 + (index % 2)), String(98 - (index % 2)), '101', '2', at + size - 1, '200', 3, '1', '100', '0'];
+const h03Sequence = (content: string) => content.split('\n').filter(line => line.startsWith('#') || line.startsWith('|'));
+
+test('H03 salidas de referencia fijas para bloque, resumen diario, general, crypto, sesión nocturna y tipo antiguo', async () => {
+  const originalCached = marketClient.cached, originalNow = Date.now;
+  const now = chileToUtc('2026-10-20', '12:00');
+  const catalog = { assets: [{ symbol: 'COINBUSDT', asset: 'COINB', underlying: 'Coinbase', conflict: false }], fetchedAt: 0, fallback: true };
+  const base: HistoricalConfig = {
+    types: ['bstocks'], periodDays: 'custom', start: '2026-09-29', end: '2026-09-29', weekends: 1,
+    openingStartTime: '10:30', openingEndTime: '10:35', bstocksIntervalSeconds: 15,
+    bstocksTimeRanges: [{ start: '09:30', end: '09:31' }], allAssets: false, separateBySymbol: false,
+    symbols: ['COINBUSDT'], includeBTC: false, includeETH: false,
+  };
+  const mock = (kind: 'summary' | 'daily' | 'general' | 'crypto' | 'overnight' | 'legacy') => async (request: string) => {
+    if (request === '/exchangeInfo') return { symbols: [{ symbol: 'COINBUSDT', baseAsset: 'COINB', quoteAsset: 'USDT', status: 'TRADING', isSpotTradingAllowed: true }] };
+    if (request === '/ticker/24hr') return [{ symbol: 'COINBUSDT', lastPrice: '105.25' }];
+    const url = new URL(request, 'https://example.test');
+    if (url.pathname !== '/klines') throw new Error(`Unexpected request: ${request}`);
+    const interval = url.searchParams.get('interval'), start = Number(url.searchParams.get('startTime')), end = Number(url.searchParams.get('endTime'));
+    const size = interval === '1s' ? 1000 : 60000;
+    if (kind === 'summary' || kind === 'daily') return Array.from({ length: Math.min(1000, Math.floor((end - start) / size) + 1) }, (_, index) => h03Flat(start + index * size, size));
+    if (kind === 'overnight' || kind === 'crypto') return [];
+    if (interval === '1s') {
+      const count = kind === 'legacy' ? 2 : 60;
+      return Array.from({ length: Math.min(count, Math.floor((end - start) / size) + 1) }, (_, index) => h03Varying(start + index * size, size, index));
+    }
+    if (start === end) return [h03Varying(start, size, 0)];
+    return [];
+  };
+  const cases: Array<[keyof typeof H03_REFERENCE, HistoricalConfig, Parameters<typeof mock>[0]]> = [
+    ['bloque', { ...base, types: ['bstocks_summary'], start: '2026-10-19', end: '2026-10-19', summaryMode: 'blocks', summaryBlockHours: 12, dayFilters: { bstocks_summary: 'all' } }, 'summary'],
+    ['resumenDiario', { ...base, types: ['bstocks_daily'] }, 'daily'],
+    ['general', { ...base, types: ['bstocks'], bstocksTimeRanges: [{ start: '09:30', end: '09:30' }] }, 'general'],
+    ['crypto', { ...base, types: ['crypto'] }, 'crypto'],
+    ['sesionNocturna', { ...base, types: ['bstocks'], bstocksIntervalSeconds: 14400, bstocksTimeRanges: [{ start: '22:00', end: '02:00' }] }, 'overnight'],
+    ['tipoAntiguo', { ...base, types: ['bstocks_opening'], start: '2026-08-14', end: '2026-08-14', openingStartTime: '09:30', openingEndTime: '09:31' }, 'legacy'],
+  ];
+  Date.now = () => now;
+  try {
+    for (const [name, config, kind] of cases) {
+      marketClient.cached = mock(kind) as typeof marketClient.cached;
+      marketClient.releaseHistoryData();
+      const files = await generateHistoricalReports(config, catalog, () => {}, new AbortController().signal);
+      assert.deepEqual(files.map(file => ({ name: file.name, lines: h03Sequence(file.content) })), H03_REFERENCE[name], name);
+    }
+    const config = { ...base, types: ['bstocks'] as HistoricalConfig['types'], bstocksTimeRanges: [{ start: '09:30', end: '09:30' }] };
+    marketClient.cached = mock('general') as typeof marketClient.cached;
+    marketClient.releaseHistoryData();
+    const generated = (await generateHistoricalReports(config, catalog, () => {}, new AbortController().signal))[0];
+    const [job] = persistentReportPlan(config, catalog, now), pieces: string[] = [];
+    let content = '', first = true;
+    const { MarkdownSizeWriter } = await import('../src/historical/markdownSize');
+    const writer = new MarkdownSizeWriter({
+      open: async (_index, header) => { content = header; },
+      write: async text => { content += text; },
+      close: async () => { pieces.push(content); },
+    });
+    await streamHistoricalJob(job, catalog, now, new AbortController().signal, {
+      write: async chunk => { if (first) { first = false; await writer.start(chunk); } else await writer.append(chunk); },
+      asset: async () => {}, progress: () => {},
+    });
+    await writer.finish();
+    assert.deepEqual(pieces, [generated.content], 'el archivo corto transmitido coincide byte a byte con la referencia generada');
+  } finally {
+    marketClient.cached = originalCached; Date.now = originalNow; marketClient.releaseHistoryData();
+  }
+});

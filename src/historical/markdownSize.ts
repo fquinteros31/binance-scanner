@@ -19,10 +19,14 @@ export class MarkdownSizeWriter{
     if(!Number.isSafeInteger(limit)||limit<=0)throw new Error('Tamaño de archivo inválido');
   }
   private async flush(){if(this.fragments.length){await this.output.write(this.fragments.join(''));this.fragments=[];this.pendingBytes=0;}}
+  private rowLimitError(size:number,line:string){
+    const preview=line.trim().slice(0,120);
+    return new Error(`Una fila supera el tamaño máximo del archivo (${size} B > ${this.limit} B). Reduce el intervalo o la longitud de la fila; inicio: ${preview}${line.trim().length>120?'…':''}`);
+  }
   private async open(continuation=''){
-    const header=this.header.replace(/^(# .*?) — Parte .*$/m,`$1 — Parte ${reportPartLabel(++this.index)}`)+'\n'+continuation;
+    const header=this.header.replace(/^(# .*?)(\s[—-])\s*Parte .*$/m,(_,title,dash)=>`${title}${dash} Parte ${reportPartLabel(++this.index)}`)+'\n'+continuation;
     this.bytes=markdownBytes(header);this.hasContent=false;
-    if(this.bytes>=this.limit)throw new Error('Los encabezados superan el tamaño máximo del archivo');
+    if(this.bytes>=this.limit)throw new Error(`Los encabezados superan el tamaño máximo del archivo (${this.bytes} B >= ${this.limit} B). Acorta el encabezado o aumenta el límite.`);
     await this.output.open(this.index,header);
   }
   async start(header:string){this.header=header;await this.open();}
@@ -39,10 +43,10 @@ export class MarkdownSizeWriter{
       const continuation=[newSymbol?'':this.symbol,newSymbol||newSection?'':this.section,
         !newSymbol&&!newSection&&!heading&&line.startsWith('|')?this.table:''].filter(Boolean).join('');
       if(this.bytes+size>this.limit){
-        if(!this.hasContent)throw new Error('Una fila supera el tamaño máximo del archivo');
+        if(!this.hasContent)throw this.rowLimitError(size,line);
         await this.flush();await this.output.close();await this.open(continuation);
       }
-      if(this.bytes+size>this.limit)throw new Error('Una fila supera el tamaño máximo del archivo');
+      if(this.bytes+size>this.limit)throw this.rowLimitError(size,line);
       if(newSymbol){this.symbol=line;this.section='';this.table='';}
       else if(newSection){this.section=line;this.table='';}
       if(heading)this.table=line;
