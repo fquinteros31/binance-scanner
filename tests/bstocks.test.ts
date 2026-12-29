@@ -5,6 +5,7 @@ import { usSession } from '../src/bstocks/session';
 import { parseCatalog, initialCatalog, catalogOriginLabel } from '../src/bstocks/catalog';
 import { mergeWatchList, partitionWatchSymbols } from '../src/utils/watchLists';
 import { stockReport } from '../src/bstocks/report';
+import { usRegularWindow } from '../src/openMarkets/customForecast';
 import type { Candle } from '../src/utils/analysis';
 import { reboundReading, periods } from '../src/bstocks/rebound';
 import { rollingLows, lowPeriods } from '../src/utils/rollingLows';
@@ -74,6 +75,20 @@ test('G02 general report bounds coverage, time and limitations', () => {
   assert.match(report, /Exportado: 2026-09-14T16:01:00\.000Z/);
   assert.match(report, /Limitaciones: datos públicos del token/);
   assert.match(report, /No ejecutar|exportar no ejecuta consultas/);
+});
+test('G04 NYSE calendar distinguishes explicit dates from rule estimates and known range', () => {
+  const explicit = usSession(Date.parse('2026-07-03T15:00:00Z'));
+  assert.equal(explicit.regular, false); assert.equal(explicit.calendarBasis, 'explicit');
+  const early = usSession(Date.parse('2026-11-27T17:59:00Z'));
+  assert.equal(early.regular, true); assert.equal(early.closeMinute, 780); assert.equal(early.calendarBasis, 'explicit');
+  const rule = usSession(Date.parse('2029-07-04T15:00:00Z'));
+  assert.equal(rule.businessDay, false); assert.equal(rule.calendarBasis, 'rule');
+  const weekend = usSession(Date.parse('2026-09-13T15:00:00Z'));
+  assert.equal(weekend.calendarBasis, 'weekend');
+  const unknown = usSession(Date.parse('2019-07-03T15:00:00Z'));
+  assert.equal(unknown.known, false); assert.equal(unknown.calendarBasis, 'unknown');
+  assert.equal(usRegularWindow('2026-09-30')?.basis, 'rule');
+  assert.equal(usRegularWindow('2026-11-27')?.basis, 'explicit');
 });
 test('favorable setup requires session-confirmed volume, fresh data, structural levels and net RR', () => {
   const r = fixture(), a = analyzeStock(r, now, .1);

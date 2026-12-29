@@ -30,6 +30,11 @@ test('premarket shows both bStock tables with BTC/ETH as context and numeric sor
   await page.getByRole('tab',{name:/Premarket.*21:00/}).click();
   const crypto=page.getByRole('table',{name:'Tabla CRYPTO BSTOCKS'}),stocks=page.getByRole('table',{name:'Tabla BSTOCKS premarket'});
   await expect(crypto).toBeVisible();await expect(stocks).toBeVisible();
+  const status=page.getByTestId('market-session-status');
+  await expect(status).toContainText('Cobertura Premarket: 21:00–11:30');
+  await expect(status).toContainText('Estado: En curso');
+  await expect(status).toContainText('Hora de Chile');
+  await expect(status).toContainText('cruza medianoche');
   await expect(crypto.getByRole('columnheader',{name:'Última caída inusual'})).toBeVisible();
   await expect(stocks.getByRole('columnheader',{name:'Última caída inusual'})).toBeVisible();
   await expect(crypto.locator('tbody tr').first()).toContainText('-2.41% · 1m');
@@ -44,12 +49,16 @@ test('premarket shows both bStock tables with BTC/ETH as context and numeric sor
   await stocks.getByRole('button',{name:/Ahora %/}).click();
   await expect(stocks.getByRole('button',{name:/Ahora %/})).toContainText('ASC');
   await page.getByRole('tab',{name:/Apertura.*11:30/}).click();
+  await expect(status).toContainText('Cobertura Apertura: 11:30–19:00');
+  await expect(status).toContainText('Estado: Pendiente');
   await expect(page.getByRole('table',{name:'Tabla Apertura 11:30'}).getByRole('columnheader',{name:/Máx caída %/})).toBeVisible();
   await expect(page.getByRole('table',{name:'Tabla Apertura 11:30'}).getByRole('columnheader',{name:'Última caída inusual'})).toBeVisible();
   await page.getByRole('tab',{name:/Rebotes.*horario configurable/}).click();
   await expect(page.getByRole('table',{name:'Tabla Rebotes'}).getByRole('columnheader',{name:/Score/})).toBeVisible();
   await expect(page.getByRole('table',{name:'Tabla Rebotes'}).getByRole('columnheader',{name:'Última caída inusual'})).toBeVisible();
   await page.getByRole('tab',{name:/Asia.*21:00/}).click();
+  await expect(status).toContainText('Cobertura Asia: 21:00–05:00');
+  await expect(status).toContainText('Estado: En curso');
   await expect(page.getByRole('table',{name:'Tabla Asia'}).getByRole('columnheader',{name:/Desde mínimo %/})).toBeVisible();
   await expect(page.getByRole('table',{name:'Tabla Asia'}).getByRole('columnheader',{name:'Última caída inusual'})).toBeVisible();
   expect(errors).toEqual([]);

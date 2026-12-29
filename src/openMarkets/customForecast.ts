@@ -9,7 +9,7 @@ const empty=():Counts=>({UP:0,DOWN:0,FLAT:0});
 const direction=(change:number,band:number):Direction=>change>band?'UP':change<-band?'DOWN':'FLAT';
 const flatBand=(values:number[])=>{const absolute=values.map(Math.abs).sort((a,b)=>a-b),middle=Math.floor(absolute.length/2),median=absolute.length%2?absolute[middle]:(absolute[middle-1]+absolute[middle])/2;return Math.max(.25,Math.min(1.5,median*.25));};
 const nyFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-const regularCache=new Map<string,{date:string;start:number;end:number}|undefined>();
+const regularCache=new Map<string,{date:string;start:number;end:number;basis?:string}|undefined>();
 function nyToUtc(date:string,time:string){
   const [year,month,day]=date.split('-').map(Number),[hour,minute]=time.split(':').map(Number),wanted=Date.UTC(year,month-1,day,hour,minute);
   let guess=wanted;
@@ -24,7 +24,7 @@ export function usRegularWindow(date:string){
   const session=usSession(nyToUtc(date,'12:00'));
   if(!session.known||!session.businessDay){regularCache.set(date,undefined);return undefined;}
   const close=`${String(Math.floor(session.closeMinute/60)).padStart(2,'0')}:${String(session.closeMinute%60).padStart(2,'0')}`;
-  const window={date,start:nyToUtc(date,'09:30'),end:nyToUtc(date,close)-1};
+  const window={date,start:nyToUtc(date,'09:30'),end:nyToUtc(date,close)-1,basis:session.calendarBasis};
   if(regularCache.size>500)regularCache.clear();regularCache.set(date,window);
   return window;
 }

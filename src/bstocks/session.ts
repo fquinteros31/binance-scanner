@@ -26,10 +26,14 @@ function calculate(time: number) {
   const p = Object.fromEntries(formatter.formatToParts(time).map(x => [x.type, x.value]));
   const date = `${p.year}-${p.month}-${p.day}`, minute = +p.hour * 60 + +p.minute;
   const known = +p.year >= 2020 && +p.year <= 2100;
-  const businessDay = !['Sat', 'Sun'].includes(p.weekday) && !holidays.has(date) && !calendar(+p.year).has(date);
-  const closeMinute = early.has(date) || earlyCalendar(+p.year).has(date) ? 780 : 960;
+  const weekend = ['Sat', 'Sun'].includes(p.weekday);
+  const explicitHoliday = holidays.has(date), ruleHoliday = calendar(+p.year).has(date);
+  const explicitEarly = early.has(date), ruleEarly = earlyCalendar(+p.year).has(date);
+  const businessDay = !weekend && !explicitHoliday && !ruleHoliday;
+  const closeMinute = explicitEarly || ruleEarly ? 780 : 960;
+  const calendarBasis = !known ? 'unknown' : weekend ? 'weekend' : explicitHoliday || explicitEarly ? 'explicit' : 'rule';
   const regular = known && businessDay && minute >= 570 && minute < closeMinute;
-  return { date, minute, closeMinute, known, regular, businessDay, label: !known ? 'Calendario sin verificar' : !businessDay ? 'Fin de semana / feriado EE. UU.' : regular ? 'Sesión regular EE. UU.' : minute < 570 ? 'Antes de apertura EE. UU.' : 'Después de cierre EE. UU.' };
+  return { date, minute, closeMinute, known, regular, businessDay, calendarBasis, label: !known ? 'Calendario sin verificar' : !businessDay ? 'Fin de semana / feriado EE. UU.' : regular ? 'Sesión regular EE. UU.' : minute < 570 ? 'Antes de apertura EE. UU.' : 'Después de cierre EE. UU.' };
 }
 export function usSession(time: number) {
   const minute = Math.floor(time / 60_000);

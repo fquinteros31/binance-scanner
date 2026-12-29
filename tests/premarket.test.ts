@@ -3,7 +3,8 @@ import test from 'node:test';
 import type { Candle } from '../src/utils/analysis';
 import { evaluateCryptoContext,evaluatePremarket } from '../src/openMarkets/premarket';
 import { premarketPriority } from '../src/openMarkets/premarketAlerts';
-import { sessionStart } from '../src/openMarkets/useOpenMarketData';
+import { sessionStart, sessionEnd } from '../src/openMarkets/useOpenMarketData';
+import { marketSessionDefinition, marketSessionPhase } from '../src/openMarkets/marketSession';
 import { chileDate,chileTime,chileToUtc } from '../src/historical/time';
 
 const start=Date.parse('2026-09-29T07:30:00Z');
@@ -23,6 +24,49 @@ test('premarket runs from previous Chile 21:00 across midnight until 10:29',()=>
   assert.equal(chileTime(session),'21:00:00');
   assert.equal(sessionStart('crypto',chileToUtc('2026-09-29','20:59')),session);
   assert.equal(sessionStart('crypto',chileToUtc('2026-09-29','21:00')),chileToUtc('2026-09-29','21:00'));
+});
+
+test('G04 central session labels expose real Chile windows and boundary phases',()=>{
+  const premarket=marketSessionDefinition('crypto'),opening=marketSessionDefinition('opening'),asia=marketSessionDefinition('asia');
+  assert.match(premarket.schedule,/21:00–11:30/);
+  assert.match(premarket.schedule,/cruza medianoche/);
+  assert.match(premarket.schedule,/11:29:59/);
+  assert.match(opening.schedule,/11:30–19:00/);
+  assert.match(opening.schedule,/18:59:59/);
+  assert.match(asia.schedule,/21:00–05:00/);
+  assert.match(asia.schedule,/cruza medianoche/);
+  assert.equal(premarket.crossesMidnight,true);
+  assert.equal(opening.crossesMidnight,false);
+  assert.equal(marketSessionDefinition('bounce',{startTime:'22:30',endTime:'05:00',live:false}).crossesMidnight,true);
+  assert.equal(marketSessionDefinition('bounce',{startTime:'10:30',endTime:'10:30',live:true}).detail.includes('Inicio más reciente'),true);
+
+  const at=(date:string,time:string)=>chileToUtc(date,time);
+  // Premarket conserva 21:00–11:29:59 y 11:30:00 ya es Apertura.
+  const preStart=sessionStart('crypto',at('2026-09-29','11:29'));
+  assert.equal(preStart,at('2026-09-28','21:00'));
+  assert.equal(sessionEnd('crypto',preStart),at('2026-09-29','11:30')-1);
+  assert.equal(marketSessionPhase(at('2026-09-29','11:30')-1,preStart,sessionEnd('crypto',preStart)),'En curso');
+  assert.equal(marketSessionPhase(at('2026-09-29','11:30'),preStart,sessionEnd('crypto',preStart)),'Cerrada');
+
+  // Apertura: 11:29:59 pendiente; 11:30:00 y 18:59:59 en curso; 19:00:00 cerrada.
+  const openAt=at('2026-09-29','11:29'),openStart=sessionStart('opening',openAt),openEnd=sessionEnd('opening',openStart);
+  assert.equal(openStart,at('2026-09-29','11:30'));
+  assert.equal(openEnd,at('2026-09-29','19:00')-1);
+  assert.equal(marketSessionPhase(at('2026-09-29','11:30')-1000,openStart,openEnd),'Pendiente');
+  assert.equal(marketSessionPhase(at('2026-09-29','11:30'),openStart,openEnd),'En curso');
+  assert.equal(marketSessionPhase(at('2026-09-29','19:00')-1000,openStart,openEnd),'En curso');
+  assert.equal(marketSessionPhase(at('2026-09-29','19:00'),openStart,openEnd),'Cerrada');
+
+  // Asia cruza medianoche, solapa con Premarket hasta las 05:00 y cambia de día a las 21:00.
+  const night=at('2026-10-19','22:30'),asiaStart=sessionStart('asia',night),asiaEnd=sessionEnd('asia',asiaStart);
+  assert.equal(asiaStart,at('2026-10-19','21:00'));
+  assert.equal(asiaEnd,at('2026-10-20','05:00')-1);
+  assert.equal(sessionStart('asia',at('2026-10-20','02:00')),asiaStart);
+  assert.equal(sessionStart('crypto',at('2026-10-20','02:00')),asiaStart);
+  assert.ok(asiaEnd<sessionEnd('crypto',asiaStart));
+  assert.equal(marketSessionPhase(at('2026-10-20','02:00'),asiaStart,asiaEnd),'En curso');
+  assert.equal(marketSessionPhase(at('2026-10-20','05:00'),asiaStart,asiaEnd),'Cerrada');
+  assert.equal(sessionStart('asia',at('2026-10-20','21:00')),at('2026-10-20','21:00'));
 });
 
 test('one event retains its fixed peak across recovery, failed bounce and new lows',()=>{

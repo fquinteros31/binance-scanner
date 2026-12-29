@@ -1,5 +1,5 @@
 import type { OpeningImpulseConfig,OpeningImpulseReading } from './openingImpulse';
-import { openingLevels } from './openingImpulse';
+import { openingLevels, openingVisibilityRule } from './openingImpulse';
 import { OPENING_START,OPENING_LAST_MINUTE } from './useOpenMarketData';
 import type { SessionMetrics } from './sessionMetrics';
 
@@ -7,10 +7,15 @@ const pct=(n?:number)=>n===undefined?'—':`${n>=0?'+':''}${n.toFixed(2)}%`;
 const number=(n?:number)=>n===undefined?'—':n.toLocaleString('en-US',{maximumFractionDigits:8});
 const time=(n?:number)=>n===undefined?'—':new Date(n).toLocaleTimeString('es-CL',{timeZone:'America/Santiago',hour12:false});
 const seconds=(n?:number)=>n===undefined?'—':`${n.toFixed(0)} s`;
-export function OpeningDetail({symbol,reading,session,config,onConfigChange,onClose}:{symbol:string;reading?:OpeningImpulseReading;session?:SessionMetrics;config:OpeningImpulseConfig;onConfigChange:(next:OpeningImpulseConfig)=>void;onClose:()=>void}){
+export function OpeningDetail({symbol,reading,session,config,onConfigChange,onClose,sound200=false,visual050=false}:{symbol:string;reading?:OpeningImpulseReading;session?:SessionMetrics;config:OpeningImpulseConfig;onConfigChange:(next:OpeningImpulseConfig)=>void;onClose:()=>void;sound200?:boolean;visual050?:boolean}){
   return <section className="rounded-xl border border-amber-500/40 bg-slate-900 p-4 text-xs space-y-3" aria-label={`Detalle apertura ${symbol}`}>
     <div className="flex justify-between"><strong>{symbol} · apertura limpia</strong><button onClick={onClose}>Cerrar ×</button></div>
-    <p>{OPENING_START}–{OPENING_LAST_MINUTE} America/Santiago · precisión de eventos {reading?.precision??'—'} · si HIGH y LOW cruzan ambos límites en una misma vela, el orden queda sin verificar.</p>
+    <p>{OPENING_START}–{OPENING_LAST_MINUTE} America/Santiago · precisión de eventos {reading?.precision??'—'} · segundos observados {reading?.first60?.observedSeconds??0} · si HIGH y LOW cruzan ambos límites en una misma vela, el orden queda sin verificar.</p>
+    <div className="rounded-lg border border-slate-700 bg-slate-950/60 p-2 space-y-1" data-testid="opening-rule">
+      <p><strong>Regla que lo hace visible:</strong> {openingVisibilityRule(reading)}</p>
+      <p><strong>Alarma habilitada:</strong> sonido extensión +2% {sound200?'activada':'desactivada'} · aviso visual +0,50% {visual050?'activado':'desactivado'}.</p>
+      <p className="text-slate-400">Datos: precisión {reading?.precision??'sin datos'}; los segundos faltantes no se inventan ni se reemplazan por una vela de minuto.</p>
+    </div>
     <div className="flex flex-wrap gap-3"><label>Trigger limpio % <input aria-label="Trigger limpio" className="w-20 rounded bg-slate-950 p-1" type="number" min="0.01" step="0.05" value={config.triggerPct} onChange={e=>{const n=+e.target.value;if(n>0)onConfigChange({...config,triggerPct:n});}}/></label><label>Filtro limpio % <input aria-label="Filtro limpio" className="w-20 rounded bg-slate-950 p-1" type="number" max="-0.01" step="0.05" value={config.filterPct} onChange={e=>{const n=+e.target.value;if(n<0)onConfigChange({...config,filterPct:n});}}/></label><label>Retroceso para «perdiendo fuerza» % <input aria-label="Retroceso perdiendo fuerza" className="w-20 rounded bg-slate-950 p-1" type="number" min="0.01" step="0.05" placeholder="Sin regla" value={config.weakeningPullbackPct??''} onChange={e=>{const n=+e.target.value;onConfigChange({...config,weakeningPullbackPct:e.target.value&&n>0?n:undefined});}}/></label></div>
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
       <span>Estado: {reading?.status??'SIN DATOS'}</span><span>Acción: {reading?.action??'ESPERAR'}</span><span>Setup: {reading?.setup??'—'}</span><span>Open {OPENING_START}: {number(reading?.open)}</span>

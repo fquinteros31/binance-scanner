@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Candle } from '../src/utils/analysis';
-import { advanceOpeningAlerts,evaluateOpeningImpulse,firstMinuteSeconds,openingPriority } from '../src/openMarkets/openingImpulse';
+import { advanceOpeningAlerts,evaluateOpeningImpulse,firstMinuteSeconds,openingPriority,openingVisibilityRule } from '../src/openMarkets/openingImpulse';
 import { expandMinutes } from '../src/openMarkets/eventBars';
 
 const start=Date.parse('2026-09-28T13:30:00Z');
@@ -65,4 +65,20 @@ test('first-minute direction ignores flat closes and alerts only at real transit
   const first=advanceOpeningAlerts(undefined,baseline);assert.deepEqual(first.alerts,[]);
   const crossed=advanceOpeningAlerts(first.state,confirmed);assert.deepEqual(crossed.alerts,['formación','confirmado']);
   assert.deepEqual(advanceOpeningAlerts(crossed.state,confirmed).alerts,[]);
+});
+
+test('G04 visibility rule names the active condition and partial seconds never invent missing samples',()=>{
+  const minutes=[minute(0,100,100.9,99.9,100.9),minute(1,100.9,102.1,100.5,102)];
+  const minuteOnly=evaluate(minutes,minutes,102);
+  assert.equal(minuteOnly.precision,'1m');
+  assert.match(openingVisibilityRule(minuteOnly),/Extensión fuerte/);
+  const partial=[bar(0,100,100,100,100),bar(1,100,100.81,100,100.81)];
+  const partialReading=evaluate(minutes,partial,100.81)!;
+  assert.equal(partialReading.precision,'1s');
+  assert.equal(partialReading.first60?.observedSeconds,2);
+  assert.equal(partialReading.first60?.aboveOpen,1);
+  assert.equal(partialReading.first60?.belowOpen,0);
+  const discarded=evaluate(minutes,[bar(0,100,100,100,100),bar(1,100,100,99.7,99.75),bar(2,99.75,100.81,99.75,100.81)],100.81)!;
+  assert.match(openingVisibilityRule(discarded),/filtro/i);
+  assert.match(openingVisibilityRule(undefined),/Sin datos/);
 });

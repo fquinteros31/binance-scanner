@@ -1,13 +1,19 @@
 import type { OpeningImpulseReading } from './openingImpulse';
 
-export function OpeningToolbar({now,readings,favorites,favoriteDraft,favoriteError,onFavoriteDraft,onAddFavorite,onRemoveFavorite,favoritesOnly,onFavoritesOnly,visual050,onVisual050,sound200,onSound200}:{
+export function OpeningToolbar({now,readings,favorites,favoriteDraft,favoriteError,onFavoriteDraft,onAddFavorite,onRemoveFavorite,favoritesOnly,onFavoritesOnly,visual050,onVisual050,sound200,onSound200,pins=[]}:{
   now:number;readings:(OpeningImpulseReading|undefined)[];favorites:string[];favoriteDraft:string;favoriteError:string;
   onFavoriteDraft:(value:string)=>void;onAddFavorite:()=>void;onRemoveFavorite:(symbol:string)=>void;
-  favoritesOnly:boolean;onFavoritesOnly:(value:boolean)=>void;visual050:boolean;onVisual050:(value:boolean)=>void;sound200:boolean;onSound200:(value:boolean)=>void;
+  favoritesOnly:boolean;onFavoritesOnly:(value:boolean)=>void;visual050:boolean;onVisual050:(value:boolean)=>void;sound200:boolean;onSound200:(value:boolean)=>void;pins?:string[];
 }){
   const count=(predicate:(reading:OpeningImpulseReading)=>boolean)=>readings.filter((r):r is OpeningImpulseReading=>!!r&&predicate(r)).length;
+  const withReading=readings.filter((r):r is OpeningImpulseReading=>!!r);
+  const secondPrecision=withReading.filter(r=>r.precision==='1s').length;
   return <div className="space-y-2 text-xs"><div className="rounded-xl border border-slate-700 bg-slate-900 p-3 flex flex-wrap gap-x-5 gap-y-2">
-    <span>Hora Chile {new Date(now).toLocaleTimeString('es-CL',{timeZone:'America/Santiago',hour12:false})}</span><span>Favoritos 10:20: {favorites.length}</span>
+    <span>Hora Chile {new Date(now).toLocaleTimeString('es-CL',{timeZone:'America/Santiago',hour12:false})}</span>
+    <span data-testid="opening-data-state">Datos de apertura: {withReading.length} lecturas ({secondPrecision} con segundos 1s, {withReading.length-secondPrecision} solo 1m) · {readings.length-withReading.length} sin datos</span>
+    <span data-testid="opening-local-favorites">Favoritos locales 10:20: {favorites.length} (solo Apertura)</span>
+    <span data-testid="opening-global-stars">Estrellas globales: {pins.length}</span>
+    <span data-testid="opening-alerts-state">Alarma sonido +2%: {sound200?'activada':'desactivada'} · Aviso visual +0,50%: {visual050?'activado':'desactivado'}</span>
     <span>En formación: {count(r=>r.status==='IMPULSO EN FORMACION')}</span><span>Confirmados: {count(r=>r.status==='IMPULSO CONFIRMADO')}</span>
     <span>Fuertes: {count(r=>r.status==='IMPULSO FUERTE')}</span><span>Extensiones +2%: {count(r=>r.reached[2]!==undefined)}</span>
     <span>Round trips: {count(r=>r.roundTrip)}</span><span>Candidatos rebote: {count(r=>r.status==='CANDIDATO REBOTE')}</span>

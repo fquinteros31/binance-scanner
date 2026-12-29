@@ -31,6 +31,21 @@ export function openingPriority(reading?:OpeningImpulseReading){
   };
   return levels[reading.status];
 }
+export function openingVisibilityRule(reading?:OpeningImpulseReading){
+  if(!reading)return 'Sin datos de apertura suficientes para evaluar el evento.';
+  switch(reading.status){
+    case 'EXTENSION FUERTE':return 'Extensión fuerte: setup limpio y +2% alcanzado.';
+    case 'IMPULSO FUERTE':return 'Impulso fuerte: setup limpio y +1,5% alcanzado.';
+    case 'IMPULSO CONFIRMADO':return 'Impulso confirmado: setup limpio con trigger alcanzado.';
+    case 'IMPULSO EN FORMACION':return 'En formación: +0,50% antes de confirmar el trigger.';
+    case 'CANDIDATO REBOTE':return 'Round trip: cruzó +1% y volvió al OPEN; candidato a rebote.';
+    case 'REBOTE COMPLETADO':return 'Round trip: cruzó +1% y recuperó el OPEN.';
+    case 'PERDIENDO FUERZA':return 'Setup limpio perdiendo fuerza: volvió bajo el trigger o retrocedió el umbral configurado.';
+    case 'IMPULSO LIMPIO DESCARTADO':return 'Descartado por filtro: tocó el filtro antes del trigger.';
+    case 'ORDEN NO VERIFICABLE':return 'Orden no verificable: trigger y filtro en la misma vela sin orden de segundos.';
+    default:return 'Esperando: sin trigger limpio ni movimiento relevante.';
+  }
+}
 const pct=(price:number,base:number)=>(price/base-1)*100;
 const finite=(price:number)=>Number.isFinite(price)&&price>0;
 const valid=(bar:Candle)=>finite(bar.open)&&finite(bar.high)&&finite(bar.low)&&finite(bar.close)&&bar.high>=Math.max(bar.open,bar.close,bar.low)&&bar.low<=Math.min(bar.open,bar.close);

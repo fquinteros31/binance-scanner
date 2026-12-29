@@ -7,8 +7,9 @@ import { marketClient } from '../services/market';
 import { historicalCandles } from '../historical/binance';
 import { bounceWindowStart,bounceWindowEnd,nextBounceBoundary,defaultBounceWindow,type BounceWindowConfig } from './bounceWindow';
 import { FRESHNESS_MS,isQuoteFresh } from '../utils/freshness';
+import { marketSessionDefinition, OPENING_START, OPENING_END, OPENING_LAST_MINUTE } from './marketSession';
 
-export const OPENING_START='11:30',OPENING_END='19:00',OPENING_LAST_MINUTE='18:59';
+export { OPENING_START, OPENING_END, OPENING_LAST_MINUTE } from './marketSession';
 export type OpenMarketTab='crypto'|'opening'|'bounce'|'asia';
 export type MarketRow={symbol:string;price?:number;quoteAt?:number;bars:Candle[];updatedAt:number;error?:string};
 const catalog=initialCatalog();
@@ -31,13 +32,13 @@ export function newCatalogSymbols(previous:readonly string[],next:readonly strin
 
 export function sessionStart(tab:OpenMarketTab,now:number,bounceWindow:BounceWindowConfig=defaultBounceWindow){
   if(tab==='bounce')return bounceWindowStart(now,bounceWindow);
-  const overnight=tab!=='opening',time=tab==='crypto'||tab==='asia'?'21:00':OPENING_START,local=chileTime(now,false),date=overnight&&local<time?addDays(chileDate(now),-1):chileDate(now);
-  return chileToUtc(date,time);
+  const definition=marketSessionDefinition(tab,bounceWindow),local=chileTime(now,false),date=definition.overnight&&local<definition.startTime?addDays(chileDate(now),-1):chileDate(now);
+  return chileToUtc(date,definition.startTime);
 }
 export function sessionEnd(tab:OpenMarketTab,start:number,bounceWindow:BounceWindowConfig=defaultBounceWindow){
   if(tab==='bounce')return bounceWindowEnd(start,bounceWindow);
-  const date=chileDate(start);
-  return tab==='crypto'?chileToUtc(addDays(date,1),OPENING_START)-1:tab==='asia'?chileToUtc(addDays(date,1),'05:00')-1:chileToUtc(date,OPENING_END)-1;
+  const definition=marketSessionDefinition(tab,bounceWindow),date=addDays(chileDate(start),definition.crossesMidnight?1:0);
+  return chileToUtc(date,definition.endTime)-1;
 }
 export function useOpenMarketData(active:boolean,tab:OpenMarketTab,asiaSymbols:string[],bounceWindow:BounceWindowConfig=defaultBounceWindow){
   const [rows,setRows]=useState<Record<string,MarketRow>>({}),[notice,setNotice]=useState(''),[progress,setProgress]=useState({done:0,total:0});
@@ -70,7 +71,7 @@ export function useOpenMarketData(active:boolean,tab:OpenMarketTab,asiaSymbols:s
         if(sessionIdentityRef.current!==identity){sessionIdentityRef.current=identity;setRows({});}
         setOwner({tab,start,end,version});
       }
-      if(now<start){setNotice(`Sesión pendiente de las ${tab==='crypto'||tab==='asia'?'21:00':OPENING_START}`);timer=setTimeout(run,Math.max(1000,start-now));return;}
+      if(now<start){setNotice(`Sesión pendiente de las ${marketSessionDefinition(tab,bounceWindow).startTime} (${marketSessionDefinition(tab,bounceWindow).label}, hora de Chile)`);timer=setTimeout(run,Math.max(1000,start-now));return;}
       const queryEnd=Math.min(now,end);
       try{
         const overlap=tab==='asia'&&now<=sessionEnd('asia',start);
@@ -88,7 +89,9 @@ export function useOpenMarketData(active:boolean,tab:OpenMarketTab,asiaSymbols:s
           while(cursor<requested.length&&!signal.aborted&&version===catalogVersionRef.current){
             const symbol=requested[cursor++],prior=cache.current.get(symbol)??[];
             try{
-              const incoming=await historicalCandles(symbol,'1m',fetchStart,queryEnd,signal,undefined,0);
+              const cachedBars=prior.filter(c=>c.time>=fetchStart&&c.time<=queryEnd),covered=cachedBars.length>0&&cachedBars[0].time===fetchStart;
+              const fetchFrom=covered?Math.max(fetchStart,cachedBars.at(-1)!.time):fetchStart;
+              const incoming=fetchFrom<=queryEnd?await historicalCandles(symbol,'1m',fetchFrom,queryEnd,signal,undefined,0):[];
               if(signal.aborted||version!==catalogVersionRef.current)return;
               const merged=byTime([...prior,...incoming]);
               const bars=merged.filter(c=>c.time>=fetchStart&&c.time<=queryEnd),completeStart=bars[0]?.time===fetchStart,continuous=bars.every((bar,index)=>index===0||bar.time===bars[index-1].time+60000);

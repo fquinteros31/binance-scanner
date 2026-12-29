@@ -32,6 +32,15 @@ test('Apertura and Rebotes share one minute history and preserve both evaluators
   await expect(opening.locator('tbody tr')).toContainText('CANDIDATO REBOTE');
   await expect(opening.locator('tbody tr')).toContainText('65/100');
   await expect(opening.locator('tbody tr')).toContainText('IMPULSO LIMPIO');
+  await expect(page.getByTestId('opening-data-state')).toContainText('Datos de apertura');
+  await expect(page.getByTestId('opening-local-favorites')).toContainText('Favoritos locales 10:20');
+  await expect(page.getByTestId('opening-global-stars')).toContainText('Estrellas globales');
+  await expect(page.getByTestId('opening-alerts-state')).toContainText('Alarma sonido +2%: desactivada');
+  await opening.locator('tbody tr').first().click();
+  const openingDetail=page.getByRole('region',{name:'Detalle apertura MSTRBUSDT'});
+  await expect(openingDetail.getByTestId('opening-rule')).toContainText('Regla que lo hace visible');
+  await expect(openingDetail.getByTestId('opening-rule')).toContainText('Alarma habilitada');
+  await expect(openingDetail.getByTestId('opening-rule')).toContainText('sonido extensión +2% desactivada');
   await expect(opening.getByRole('columnheader',{name:'Acum. actual 1d'})).toBeVisible();
   await expect(opening.locator('tbody tr')).toContainText('+10.78%');
   await page.getByRole('combobox',{name:'Días acumulados en Mercados abiertos'}).selectOption('7');

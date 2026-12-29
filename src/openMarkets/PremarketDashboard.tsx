@@ -78,7 +78,7 @@ export function PremarketDashboard({rows,availableStocks,now,lastDrops,alertStat
   },[trackingDrop,dropAlert,recoveryAlert,start,alertStates]);
 
   useEffect(()=>{
-    if(now<start||now>end)return;
+    if(!visible||now<start||now>end)return;
     for(const row of allRows){if(!row.reading)continue;
       const key=`${start}:${row.symbol}`,previous=alertStates.current.get(key),result=advancePremarketAlerts(previous,row.reading,config);
       alertStates.current.set(key,result.state);
@@ -87,7 +87,7 @@ export function PremarketDashboard({rows,availableStocks,now,lastDrops,alertStat
         onAlert({symbol:row.symbol,source:'Premarket',type:kind,value,text});
       }
     }
-  },[allRows,start,end,now,dropAlert,recoveryAlert,alertStates,onAlert]);
+  },[allRows,start,end,now,dropAlert,recoveryAlert,alertStates,onAlert,visible]);
 
   const saveCrypto=(symbols:string[])=>{setCryptoSymbols(symbols);save('premarket_crypto_symbols',symbols);};
   const saveReference=(symbol:string,reference:CryptoReference)=>setReferences(old=>{const next={...old,[symbol]:reference};save('premarket_references',next);return next;});
