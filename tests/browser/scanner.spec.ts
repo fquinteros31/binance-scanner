@@ -1039,11 +1039,11 @@ test('bottoms supports shorter lows, configurable ranges and persists both selec
   await openScannerPanel(page, 'Columnas');
   const filters=page.getByRole('group',{name:'Filtrar mínimos de',exact:true});
   const columns=page.getByRole('group',{name:'Columnas de mínimos',exact:true});
-  for(const period of ['14d','1M','2M']){
-    await filters.getByRole('button',{name:period,exact:true}).click();
-    await expect(filters.getByRole('button',{name:period,exact:true})).toHaveAttribute('aria-pressed','true');
-    await columns.getByRole('button',{name:period,exact:true}).click();
-    await expect(page.getByRole('columnheader',{name:new RegExp(`^Mínimo ${period.toUpperCase()} /`)})).toBeVisible();
+  for(const label of ['14 días UTC','1 mes','2 meses']){
+    await filters.getByRole('button',{name:label,exact:true}).click();
+    await expect(filters.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-pressed','true');
+    await columns.getByRole('button',{name:label,exact:true}).click();
+    await expect(page.getByRole('columnheader',{name:new RegExp(`^Mínimo ${label} /`)})).toBeVisible();
   }
   const row=page.locator('tbody tr').filter({has:page.getByRole('button',{name:'AAA',exact:true})});
   await expect(row).toContainText('2.02% de amplitud');
@@ -1060,9 +1060,9 @@ test('bottoms supports shorter lows, configurable ranges and persists both selec
   await openScannerPanel(page, 'Filtros');
   await openScannerPanel(page, 'Columnas');
   await expect(range).toHaveValue('2d');
-  for(const period of ['14d','1M','2M']){
-    await expect(filters.getByRole('button',{name:period,exact:true})).toHaveAttribute('aria-pressed','true');
-    await expect(columns.getByRole('button',{name:period,exact:true})).toHaveAttribute('aria-pressed','true');
+  for(const label of ['14 días UTC','1 mes','2 meses']){
+    await expect(filters.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(columns.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-pressed','true');
   }
   expect(errors).toEqual([]);
 });
@@ -1088,7 +1088,7 @@ test('display periods do not change filters and four/fourteen days work includin
   const row = page.locator('tbody tr').filter({ has: aaa });
   await expect(row.locator('[data-metric="14dChange"]')).toHaveText('0.00%');
   await columns.getByRole('button', { name: '12 meses', exact: true }).click();
-  await expect(page.getByRole('columnheader', { name: /^Mínimo 12M/ })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: /^Mínimo 12 meses/ })).toHaveCount(0);
   await openScannerPanel(page, 'Filtros');
   await expect(page.getByRole('group', { name: 'Filtrar mínimos de', exact: true }).getByRole('button', { name: '12 meses', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.reload();await page.getByRole('tab',{name:/^Caídas/}).click();

@@ -18,6 +18,8 @@ import { LowCell } from './LowColumns';
 import { downloadRows } from '../utils/tableMarkdown';
 import { TableViewport } from './ui/TableViewport';
 import { AsyncState } from './ui/AsyncState';
+import { SelectionExplanation } from './SelectionExplanation';
+import type { SelectionExplanation as SelectionExplanationData } from '../utils/moduleSelection';
 import { unusualCapabilities } from '../utils/unusual';
 import { ScannerListItem } from './scanner/ScannerListItem';
 import { changeSpan, invalidationMarkup, membership, pinButton, scannerColumns, type ScannerAlert, type ScannerColumnAlign, type ScannerColumnContext } from './scanner/columns';
@@ -25,10 +27,10 @@ import { changeSpan, invalidationMarkup, membership, pinButton, scannerColumns, 
 const moduleLabels: Record<ScannerModule, string> = { dips: 'Caídas', pumps: 'Subidas', bottoms: 'Mínimos', opportunities: 'Oportunidades', pace: 'Ritmos' };
 const alignClass: Record<ScannerColumnAlign, string> = { left: 'text-left', center: 'text-center', right: 'text-right' };
 
-export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAlerts = {}, lowColumns = [], coins, module, metrics, primaryMetric, timeframes, maxDistance, shownBottomTimeframes = timeframes, now, onSelect, sortBy, sortOrder, onSort, cards = false, showMetrics = true, onTogglePin, onClearViewFilters, freezeRows = false, setFreezeRows }: {
+export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAlerts = {}, lowColumns = [], coins, module, metrics, primaryMetric, timeframes, maxDistance, shownBottomTimeframes = timeframes, now, onSelect, sortBy, sortOrder, onSort, cards = false, showMetrics = true, onTogglePin, onClearViewFilters, freezeRows = false, setFreezeRows, emptyExplanation }: {
   unusualTable?: boolean; rangePeriod?: RangePeriod; rowAlerts?: Record<string, ScannerAlert>; lowColumns?: LowPeriod[]; coins: ProcessedCoin[]; module: ScannerModule; metrics: DropMetric[]; primaryMetric?: DropMetric; timeframes: BottomTimeframe[]; maxDistance: number; shownBottomTimeframes?: BottomTimeframe[]; now: number;
   onSelect: (coin: ProcessedCoin) => void; sortBy: string; sortOrder: string; onSort: (field: string, order?: 'asc' | 'desc') => void;
-  cards?: boolean; showMetrics?: boolean; onTogglePin?: (symbol: string) => void; onClearViewFilters?: () => void; freezeRows?: boolean; setFreezeRows?: (value: boolean) => void;
+  cards?: boolean; showMetrics?: boolean; onTogglePin?: (symbol: string) => void; onClearViewFilters?: () => void; freezeRows?: boolean; setFreezeRows?: (value: boolean) => void; emptyExplanation?: SelectionExplanationData | null;
 }) {
   const tableRef = useRef<HTMLTableElement>(null);
   const [stickyCoinLeft, setStickyCoinLeft] = useState<number | null>(null);
@@ -75,7 +77,10 @@ export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAler
     return () => observer.disconnect();
   }, [columnKey, compact, module, unusualTable, hasTable]);
 
-  if (!coins.length) return <AsyncState variant="empty" title="Sin coincidencias verificadas" detail="Ningún par cumple estos filtros. Revisa los filtros y la cobertura; «Solo confirmadas» oculta las que todavía esperan confirmación." actionLabel="Quitar filtros de vista" onAction={onClearViewFilters} className="rounded-2xl p-8" />;
+  if (!coins.length) return <div className="space-y-2">
+    <AsyncState variant="empty" title="Sin coincidencias verificadas" detail="Ningún par cumple estos filtros. Revisa los filtros y la cobertura; «Solo confirmadas» oculta las que todavía esperan confirmación." actionLabel="Quitar filtros de vista" onAction={onClearViewFilters} className="rounded-2xl p-8" />
+    {emptyExplanation && <SelectionExplanation {...emptyExplanation} testId="why-not-appears" />}
+  </div>;
 
   if (cards) {
     const sortOptions: Array<[string, string]> = [];

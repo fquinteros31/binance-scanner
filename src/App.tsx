@@ -22,7 +22,7 @@ import type { AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, Notificat
 import { deliveryFor, type AlertDelivery, type AlertEvent } from './utils/alertPolicy';
 import { FRESHNESS_MS, isQuoteFresh } from './utils/freshness';
 import { ALARM_PROPERTY, alarmEnabled, migrateSavedAlarm } from './utils/alarmSettings';
-import { opportunityDefaults, opportunityReasons, type OpportunityConfig } from './utils/opportunities';
+import { opportunityDefaults, type OpportunityConfig } from './utils/opportunities';
 import { entryPlan } from './utils/entry';
 import { UnusualAlerts } from './utils/unusualAlerts';
 import { unusualForMode, unusualModeLabels, validUnusualMode, type UnusualAlertMode } from './utils/unusualMode';
@@ -38,8 +38,7 @@ import { useMarketScanner } from './hooks/useMarketScanner';
 import { marketClient } from './services/market';
 import { chileDate } from './historical/time';
 import { formatCountdown } from './services/marketError';
-import { matchingLows } from './utils/analysis';
-import { intradayMetrics, metricFields, signalForCoin, triggeredMetrics } from './utils/scanner';
+import { intradayMetrics, metricFields, signalForCoin } from './utils/scanner';
 import { alertAudioReady, playAlertSound, stopAlertSounds, unlockAlertAudio } from './utils/audio';
 import { sendPushNotification } from './utils/notifications';
 import { ModuleSelector } from './components/ModuleSelector';
@@ -66,6 +65,7 @@ import type { LowBreakEvent } from './utils/lowBreak';
 import { getScreenCapabilities, initialScreen, initialScannerModule, type Destination } from './navigation';
 import { Button } from './components/ui/Button';
 import { AsyncState } from './components/ui/AsyncState';
+import { evaluateModuleCoin, normalizeSearchQuery, selectModuleCoins, type ModuleSelectorConfig, type SelectionExplanation as SelectionExplanationData } from './utils/moduleSelection';
 
 function read<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? { ...fallback, ...JSON.parse(raw) } : fallback; } catch { return fallback; }
@@ -207,32 +207,30 @@ export default function App() {
   const configKey = JSON.stringify([activeModule, metrics, threshold, filter.searchQuery, filter.minVolumeUSDT, filter.onlyOversold, filter.onlyRebounding, bottom.timeframes, bottom.distance, bottom.onlyRecovering, opportunity.confirmed, opportunity.unusual, opportunity.strong, opportunity.momentum, opportunity.minScore]);
   useEffect(() => { setSelected(null); stopAlertSounds(); }, [activeModule]);
   useEffect(() => { if (sound.muteAll || !sound.enabled) { stopAlertSounds(); if (sound.muteAll) try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(0); } catch { /* vibración opcional */ } } }, [sound.muteAll, sound.enabled]);
-  const matches = useMemo(() => {
-    const q = filter.searchQuery.toUpperCase().replace(/[-_/\s]/g, '');
-    const results: ProcessedCoin[] = [];
-    for (const c of visualMarket) {
-      if (c.quoteVolume24h < filter.minVolumeUSDT || (q && !c.symbol.includes(q)) || !isQuoteFresh(c.priceUpdatedAt, market.now, FRESHNESS_MS.quoteAcrossModules)) continue;
-      if(activeModule==='pace'){
-        const p=c.pace,fresh=p?.closedMinute&&p.updatedAt&&market.now-p.updatedAt<=FRESHNESS_MS.closedMinutePace;
-        if(fresh&&(p.range??0)>=paceModule.min&&(paceModule.direction==='both'||p.direction===paceModule.direction))results.push(c);
-      } else if (activeModule === 'opportunities') {
-        const reasons = opportunityReasons(c, opportunity, market.now);
-        if (reasons.length) results.push({ ...c, opportunityReasons: reasons });
-      } else if (activeModule === 'bottoms') {
-        const windows = matchingLows(c.history, bottom.timeframes, bottom.distance);
-        if (!windows.length) continue;
-        if (bottom.onlyRecovering && (displaySignalFor(c, market.now).status !== 'recovering' || c.history?.dailySignal.status !== 'recovering')) continue;
-        results.push({ ...c, nearestBottomDistance: Math.min(...windows.map(tf => c.history!.windows[tf]!.distance)) });
-      } else {
-        if (activeModule === 'dips' && filter.onlyOversold && !(c.rsi14 !== undefined && c.rsi14 < 30)) continue;
-        if (activeModule === 'dips' && filter.onlyRebounding && displaySignalFor(c, market.now).status !== 'recovering') continue;
-        const triggered = triggeredMetrics(c, metrics, threshold, activeModule);
-        if (!triggered.length) continue;
-        results.push({ ...c, triggeredMetrics: triggered });
-      }
-    }
-    return results;
-  }, [visualMarket, market.now, filter, pump, bottom, opportunity,paceModule, activeModule]);
+  const selectorConfig = useMemo<ModuleSelectorConfig>(() => ({
+    module: activeModule,
+    now: market.now,
+    minVolumeUSDT: filter.minVolumeUSDT,
+    searchQuery: filter.searchQuery,
+    dips: { metrics: filter.selectedMetrics, threshold, onlyOversold: filter.onlyOversold, onlyRebounding: filter.onlyRebounding },
+    pumps: { metrics: pump.metrics, threshold: pump.threshold },
+    bottoms: { timeframes: bottom.timeframes, distance: bottom.distance, onlyRecovering: bottom.onlyRecovering },
+    opportunities: opportunity,
+    pace: { min: paceModule.min, direction: paceModule.direction },
+  }), [activeModule, market.now, filter.minVolumeUSDT, filter.searchQuery, filter.selectedMetrics, threshold, filter.onlyOversold, filter.onlyRebounding, pump.metrics, pump.threshold, bottom.timeframes, bottom.distance, bottom.onlyRecovering, opportunity, paceModule.min, paceModule.direction]);
+  const selection = useMemo(() => selectModuleCoins(visualMarket, selectorConfig), [visualMarket, selectorConfig]);
+  const matches = selection.matches;
+  const searchMiss = useMemo<SelectionExplanationData | null>(() => {
+    const raw = filter.searchQuery.trim();
+    if (!raw || matches.length > 0) return null;
+    const query = normalizeSearchQuery(raw);
+    if (!query) return null;
+    const candidate = visualMarket.find(coin => coin.symbol.includes(query));
+    if (!candidate) return { title: `Por qué no aparece «${raw}»`, symbol: null, reasons: [], excludedBy: [`No se encontró ningún par que coincida con «${raw}» en el universo analizado.`], missingData: [], pinned: false };
+    const known = selection.reasons[candidate.symbol] !== undefined;
+    const evaluation = known ? { reasons: selection.reasons[candidate.symbol] ?? [], excludedBy: selection.excludedBy[candidate.symbol] ?? [], missingData: selection.missingData[candidate.symbol] ?? [] } : evaluateModuleCoin(candidate, selectorConfig);
+    return { title: `Por qué no aparece ${candidate.symbol}`, symbol: candidate.symbol, ...evaluation, pinned: activePins.includes(candidate.symbol) };
+  }, [filter.searchQuery, matches.length, visualMarket, selection, selectorConfig, activePins]);
 
   const unusualUniverse = useMemo(() => {
     const q = filter.searchQuery.toUpperCase().replace(/[-_/\s]/g, ''), pinned = new Set(activePins);
@@ -536,6 +534,18 @@ export default function App() {
   };
   const toggleMetric = (m: DropMetric) => setPump(p => ({ ...p, metrics: p.metrics.includes(m) ? p.metrics.length > 1 ? p.metrics.filter(x => x !== m) : p.metrics : [...p.metrics, m] }));
   const selectedCoin = [...displayed,...unusualDisplayed].find(c => c.symbol === selected) ?? market.coins.find(c => c.symbol === selected) ?? null;
+  const selectedWhy = useMemo<SelectionExplanationData | null>(() => {
+    if (!selectedCoin) return null;
+    const known = selection.reasons[selectedCoin.symbol] !== undefined;
+    const evaluation = known ? { reasons: selection.reasons[selectedCoin.symbol] ?? [], excludedBy: selection.excludedBy[selectedCoin.symbol] ?? [], missingData: selection.missingData[selectedCoin.symbol] ?? [] } : evaluateModuleCoin(selectedCoin, selectorConfig);
+    const matched = matches.some(coin => coin.symbol === selectedCoin.symbol);
+    const pinned = activePins.includes(selectedCoin.symbol);
+    const extra = [
+      ...(unusualVisible.some(coin => coin.symbol === selectedCoin.symbol) ? ['Visible en Inusuales fuera del filtro.'] : []),
+      ...(selectedCoin.isRetainedInTable ? ['Permanece en la tabla por retención temporal.'] : []),
+    ];
+    return { title: 'Por qué aparece', symbol: selectedCoin.symbol, reasons: [...evaluation.reasons, ...extra], excludedBy: matched ? [] : evaluation.excludedBy, missingData: matched ? [] : evaluation.missingData, pinned };
+  }, [selectedCoin, selection, selectorConfig, matches, activePins, unusualVisible]);
   const specialAlarm = (text: string, hits: {symbol:string;reading:import('./utils/unusual').UnusualReading}[], scope:'watch'|'bstocks') => {
     const now=Date.now();setTargetNotice({text,at:now});
     const events:AlertTrigger[]=hits.flatMap(hit=>{const c=market.coins.find(c=>c.symbol===hit.symbol);return c?[{id:`unusual-${scope}-${c.symbol}-${now}`,kind:'unusual' as const,module:scope,symbol:c.symbol,baseAsset:c.baseAsset,quoteAsset:c.quoteAsset,timestamp:now,priceAtTrigger:c.lastPrice,currentPrice:c.lastPrice,unusualWindows:hit.reading.events,dropPercent:c.priceChangePercent,dropMetric:'24hChange' as const,highPrice24h:c.highPrice24h,lowPrice24h:c.lowPrice24h,volumeUSDT:c.quoteVolume24h,reboundPercent:c.reboundFromLowPercent,isNew:true}]:[];});
@@ -646,13 +656,13 @@ export default function App() {
       {notice && market.now - notice.at < 20_000 && <div role="status" data-testid="alert-notice" className={`p-3 rounded-xl border text-sm ${notice.movement ? 'border-sky-500/40 bg-sky-500/10 text-sky-200' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'}`}>{notice.message} <span className="text-xs">Detectada a las {new Date(notice.at).toLocaleTimeString('es-CL')}.</span></div>}
       {activeModule === 'pumps' && <RiseBasesPanel coins={market.coins} search={filter.searchQuery} minVolume={riseBaseMinVolume} onMinVolumeChange={setRiseBaseMinVolume} loading={market.loading || market.progress.done < market.progress.total} onSelect={coin => setSelected(coin.symbol)} />}
       <div id="resultados" tabIndex={-1} aria-busy={market.loading || undefined} className="min-w-0 space-y-4" onPointerEnter={e => { if (e.pointerType === 'mouse') setPointerInside(true); }} onPointerLeave={() => setPointerInside(false)} onPointerCancel={e => { setPointerInside(false); if (e.pointerType !== 'mouse') setTouchUntil(0); }} onPointerDown={e => { if (e.pointerType !== 'mouse') setTouchUntil(Date.now() + 2000); }} onPointerUp={e => { if (e.pointerType !== 'mouse') setTouchUntil(Date.now() + 1500); }} onFocusCapture={e => { if (e.target.matches(':focus-visible')) setKeyboardInside(true); }} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setKeyboardInside(false); }}>
-      {initialLoading ? <AsyncState variant="initial" title="Verificando pares Spot." detail={market.progress.total > 0 ? `${market.progress.done} de ${market.progress.total} analizados.` : 'Conectando con Binance Spot...'} progress={market.progress.total > 0 ? { done: market.progress.done, total: market.progress.total } : undefined} /> : <section aria-label="Tabla principal"><ScannerTable rangePeriod={rangePeriod} rowAlerts={rowAlerts} lowColumns={lowColumns} onTogglePin={togglePin} showMetrics={showMetrics} coins={displayed} module={activeModule} metrics={visibleMetrics} primaryMetric={primaryMetric} timeframes={bottom.timeframes} shownBottomTimeframes={columns.bottoms} maxDistance={bottom.distance} now={market.now} onSelect={c => setSelected(c.symbol)} sortBy={sort.sortBy} sortOrder={sort.sortOrder} onSort={onSort} cards={view === 'cards'} onClearViewFilters={clearViewFilters} freezeRows={freezeRows} setFreezeRows={setFreezeRows} /></section>}
+      {initialLoading ? <AsyncState variant="initial" title="Verificando pares Spot." detail={market.progress.total > 0 ? `${market.progress.done} de ${market.progress.total} analizados.` : 'Conectando con Binance Spot...'} progress={market.progress.total > 0 ? { done: market.progress.done, total: market.progress.total } : undefined} /> : <section aria-label="Tabla principal"><ScannerTable rangePeriod={rangePeriod} rowAlerts={rowAlerts} lowColumns={lowColumns} onTogglePin={togglePin} showMetrics={showMetrics} coins={displayed} module={activeModule} metrics={visibleMetrics} primaryMetric={primaryMetric} timeframes={bottom.timeframes} shownBottomTimeframes={columns.bottoms} maxDistance={bottom.distance} now={market.now} onSelect={c => setSelected(c.symbol)} sortBy={sort.sortBy} sortOrder={sort.sortOrder} onSort={onSort} cards={view === 'cards'} onClearViewFilters={clearViewFilters} freezeRows={freezeRows} setFreezeRows={setFreezeRows} emptyExplanation={searchMiss} /></section>}
       {!initialLoading&&unusualVisible.length>0&&<section aria-label="Inusuales fuera del filtro" className="mt-6 space-y-3"><h2 className="text-lg font-semibold text-violet-300">Inusuales fuera del filtro ? {unusualVisible.length}</h2><p className="text-xs text-slate-400">Subidas y ca?das inusuales que no cumplen el filtro principal. Esta tabla tiene su propio orden. Si una moneda cumple el filtro o la marcas con estrella, aparece en la tabla principal. Las filas sin estrella salen tras 2 min sin cumplir el filtro ni ser inusuales; las marcadas siguen vigiladas en este m?dulo.</p><ScannerTable unusualTable onClearViewFilters={clearViewFilters} rangePeriod={rangePeriod} rowAlerts={rowAlerts} lowColumns={lowColumns} onTogglePin={togglePin} showMetrics={showMetrics} coins={unusualVisible} module={activeModule} metrics={visibleMetrics} primaryMetric={primaryMetric} timeframes={bottom.timeframes} shownBottomTimeframes={columns.bottoms} maxDistance={bottom.distance} now={market.now} onSelect={c=>setSelected(c.symbol)} sortBy={unusualSort.sortBy} sortOrder={unusualSort.sortOrder} onSort={onUnusualSort} cards={view === 'cards'} freezeRows={freezeRows} setFreezeRows={setFreezeRows}/></section>}
       </div>
       </div>}
     </main>
     <StickyTableHeaders />
-    <CoinDetailModal module={activeModule} timeframes={bottom.timeframes} coin={selectedCoin} onClose={() => setSelected(null)} />
+    <CoinDetailModal module={activeModule} timeframes={bottom.timeframes} coin={selectedCoin} explanation={selectedWhy} onClose={() => setSelected(null)} />
     <AlertSettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} soundConfig={sound} setSoundConfig={setSound} notificationConfig={notifications} setNotificationConfig={setNotifications} />
     <AlertHistoryDrawer isOpen={historyOpen} onClose={() => setHistoryOpen(false)} alerts={history} currentCoins={market.coins} onClearHistory={() => setHistory([])} onSelectCoin={c => setSelected(c.symbol)} />
     <OrderSimulatorModal isOpen={plannerOpen} onClose={() => setPlannerOpen(false)} />

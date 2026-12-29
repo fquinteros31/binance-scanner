@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, List, RefreshCw, Search, SlidersHorizontal, Table2, X } from 'lucide-react';
+import { bottomTimeframeLabel } from '../utils/moduleSelection';
 import type { BottomTimeframe, DropMetric, FilterConfig, ScannerModule } from '../types';
 import { bottomTimeframes } from '../types';
 import type { OpportunityConfig } from '../utils/opportunities';
@@ -99,7 +100,7 @@ const selectClass = 'min-h-9 max-w-full rounded-lg border border-slate-700 bg-sl
 const labelClass = 'flex min-w-0 items-center gap-1 text-xs text-slate-300';
 
 function bottomLabel(tf: BottomTimeframe) {
-  return tf === '14d' ? tf : tf === '1m' || tf === '2m' ? tf.toUpperCase() : `${tf.slice(0, -1)} meses`;
+  return bottomTimeframeLabel(tf);
 }
 
 function sameSet<T>(a: readonly T[], b: readonly T[]) {

@@ -24,15 +24,18 @@ import { ProcessedCoin, KlineData, ScannerModule, BottomTimeframe } from '../typ
 import { formatPrice, formatVolume, getBinanceTradeUrl } from '../utils/binance';
 import { Dialog } from './ui/Dialog';
 import { NumberField } from './ui/NumberField';
+import { SelectionExplanation } from './SelectionExplanation';
+import { bottomTimeframeLabel, type SelectionExplanation as SelectionExplanationData } from '../utils/moduleSelection';
 
 interface CoinDetailModalProps {
   module?: ScannerModule;
   timeframes?: BottomTimeframe[];
   coin: ProcessedCoin | null;
+  explanation?: SelectionExplanationData | null;
   onClose: () => void;
 }
 
-export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose, module = 'dips', timeframes = ['3m', '6m', '12m'] }: CoinDetailModalProps) => {
+export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose, module = 'dips', timeframes = ['3m', '6m', '12m'], explanation = null }: CoinDetailModalProps) => {
   const [klineError, setKlineError] = useState('');
   const [costPercent, setCostPercent] = useState(0.2);
   const [activeTab, setActiveTab] = useState<'calculator' | 'chart' | 'analysis'>('calculator');
@@ -193,6 +196,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
 
         {/* Modal Body */}
         <div className="space-y-6 px-4 pb-2 sm:px-5">
+          {explanation && <SelectionExplanation {...explanation} testId="why-appears" />}
           {/* TAB 1: BUY THE DIP CALCULATOR */}
           {activeTab === 'calculator' && (
             <div className="space-y-6">
@@ -210,7 +214,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                   <p className="mt-1 text-slate-500">Lectura separada del «Ritmo · minuto cerrado» de la tabla; describe solo las muestras recientes.</p>
                 </div>;
               })()}
-              {coin.history && <div className="space-y-3"><SignalBadge daily signal={coin.history.dailySignal} /><div className="flex gap-4 flex-wrap text-xs">{bottomTimeframes.map(tf => <span key={tf}>{tf.toUpperCase()}: {coin.history.windows[tf]?.complete ? `${formatPrice(coin.history.windows[tf].low)} · ${formatPercent(coin.history.windows[tf].distance)}` : 'historial insuficiente'}</span>)}</div></div>}
+              {coin.history && <div className="space-y-3"><SignalBadge daily signal={coin.history.dailySignal} /><div className="flex gap-4 flex-wrap text-xs">{bottomTimeframes.map(tf => <span key={tf}>{bottomTimeframeLabel(tf)}: {coin.history.windows[tf]?.complete ? `${formatPrice(coin.history.windows[tf].low)} · ${formatPercent(coin.history.windows[tf].distance)}` : 'historial insuficiente'}</span>)}</div></div>}
               {klineError && <p role="alert" className="text-rose-300 text-xs">{klineError}</p>}
               <NumberField label="Coste por operación (comisión + deslizamiento), %" value={costPercent} onChange={setCostPercent} min={0} max={10} help="Comisión y deslizamiento estimados por operación. 2 equivale a 2 %, no a 0,02 %." className="max-w-sm" inputClassName="max-w-28" />
               <p className="text-xs text-slate-500">Simulación al precio actual. Objetivos elegidos por ti, no predicciones. Costes de entrada y salida incluidos; ajusta la estimación a tu cuenta. Los niveles Fibonacci son referencias del rango de 24 h, sin confirmar el orden de los extremos.</p>

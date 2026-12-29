@@ -9,6 +9,7 @@ import { formatPercent, metricFields, metricLabels } from '../../utils/scanner';
 import { matchingLows } from '../../utils/analysis';
 import { displaySignalFor } from '../../utils/displayMemory';
 import { unusualCapabilities } from '../../utils/unusual';
+import { bottomTimeframeLabel } from '../../utils/moduleSelection';
 import { decisionLabels } from '../DecisionBadge';
 import { DecisionBadge } from '../DecisionBadge';
 import { EntryWatch } from '../EntryWatch';
@@ -282,7 +283,7 @@ export function scannerColumns(context: ScannerColumnContext): ScannerColumn[] {
       render: coin => changeSpan(coin[metricFields[metric]] as number | undefined), exportText: coin => changeText(coin[metricFields[metric]] as number | undefined),
     });
     for (const tf of shownBottomTimeframes) add({
-      id: `bottom:${tf}`, label: `Mínimo ${tf.toUpperCase()} / distancia (%)`, sortField: `dist${tf}Percent`, visible: full, align: 'right', order: dynamicOrder++,
+      id: `bottom:${tf}`, label: `Mínimo ${bottomTimeframeLabel(tf)} / distancia (%)`, sortField: `dist${tf}Percent`, visible: full, align: 'right', order: dynamicOrder++,
       render: (coin, ctx) => {
         const window = coin.history?.windows[tf];
         const matches = matchingLows(coin.history, timeframes, maxDistance);
