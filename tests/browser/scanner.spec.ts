@@ -828,7 +828,11 @@ for (const scenario of [
   if (scenario.enabled) await expect(page.locator('span').filter({ hasText: /^Movimiento inusual$/ })).toBeVisible();
   else await expect(page.locator('span').filter({ hasText: /^Movimiento inusual$/ })).toHaveCount(0);
   expect(calls.some(url => url.searchParams.get('interval') === '1d')).toBe(false);
-  expect(calls.filter(url => url.searchParams.get('interval') === '5m' && ['AAAUSDT', 'BBBUSDT', 'CCCUSDT'].includes(url.searchParams.get('symbol') ?? '')).every(url => url.searchParams.get('limit') === '320')).toBe(true);
+  const fiveMinuteCalls = calls.filter(url => url.searchParams.get('interval') === '5m' && ['AAAUSDT', 'BBBUSDT', 'CCCUSDT'].includes(url.searchParams.get('symbol') ?? ''));
+  expect(fiveMinuteCalls.some(url => url.searchParams.get('limit') === '320')).toBe(true);
+  expect(fiveMinuteCalls.every(url => url.searchParams.has('startTime')
+    ? url.searchParams.get('limit') === '1000' && url.searchParams.has('endTime')
+    : url.searchParams.get('limit') === '320')).toBe(true);
   expect(errors).toEqual([]); expect(localApiCalls).toEqual([]);
 });
 
