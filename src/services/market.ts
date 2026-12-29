@@ -134,8 +134,11 @@ export class MarketService {
       const data = await this.request(path, sharedSignal, priority);
       const at = this.clock();
       this.cache.delete(path);
-      this.cache.set(path, { data, at });
-      if (this.cache.size > 2500) this.cache.delete(this.cache.keys().next().value!);
+      // TTL cero significa “solo esta petición”: el JSON crudo no se reutiliza y no se retiene en memoria.
+      if (ttl > 0) {
+        this.cache.set(path, { data, at });
+        if (this.cache.size > 2500) this.cache.delete(this.cache.keys().next().value!);
+      }
       return { data, at, stale: false };
     }, signal);
   }
@@ -177,18 +180,24 @@ export class MarketService {
     }
   }
 
+  private rememberHistory(key: string, candles: Candle[], minute: number) {
+    this.histories.delete(key);
+    this.histories.set(key, { candles, minute });
+    while (this.histories.size > 1200) this.histories.delete(this.histories.keys().next().value!);
+  }
+
   async candles(symbol: string, interval: string, limit: number, signal?: AbortSignal): Promise<Candle[]> {
     signal?.throwIfAborted();
     const key = `${symbol}:${interval}:${limit}`, minute = Math.floor(this.clock() / 60_000);
     const previous = this.histories.get(key);
-    if (previous?.minute === minute) return previous.candles;
+    if (previous?.minute === minute) { this.rememberHistory(key, previous.candles, minute); return previous.candles; }
     const size = intervalSizes[interval];
     if(size)await this.candleCache.restore(symbol,interval,Math.floor(this.clock()/size)*size-(limit-1)*size,this.clock(),signal);
     signal?.throwIfAborted();
     const boundary = size ? Math.floor(this.clock()/size)*size : 0;
     const shared = size ? Array.from({length:limit},(_,i)=>this.candleCache.read(symbol,interval,boundary-(limit-1-i)*size,this.clock()%60000+1)) : [];
     if(shared.length && shared.every((bar):bar is Candle=>!!bar)) {
-      this.histories.set(key,{candles:shared,minute});return shared;
+      this.rememberHistory(key, shared, minute); return shared;
     }
     const tail = previous?.candles.at(-2);
     const incremental = !!(size && tail && Math.ceil((this.clock()-tail.time)/size)<limit);
@@ -211,9 +220,7 @@ export class MarketService {
       this.histories.delete(key); // Next attempt requests full history to repair the gap.
       throw new Error('Historial discontinuo; pendiente de renovación');
     }
-    this.histories.delete(key);
-    this.histories.set(key,{candles,minute});
-    if(this.histories.size>1200)this.histories.delete(this.histories.keys().next().value!);
+    this.rememberHistory(key, candles, minute);
     return candles;
   }
 

@@ -1,4 +1,4 @@
-import { useEffect,useState } from 'react';
+import { useEffect,useState,useSyncExternalStore } from 'react';
 import { marketClient } from '../services/market';
 import type { DurationSummary } from '../services/performanceMetrics';
 import { quoteStore } from '../services/quoteStore';
@@ -6,6 +6,8 @@ import { quoteStore } from '../services/quoteStore';
 export function PerformancePanel(){
   const [open,setOpen]=useState(false),[stats,setStats]=useState(()=>marketClient.metrics.snapshot());
   const [storage,setStorage]=useState<number|undefined>();
+  const [confirmClear,setConfirmClear]=useState(false),[clearNotice,setClearNotice]=useState('');
+  const storeStatus=useSyncExternalStore(marketClient.storage.subscribe,marketClient.storage.getStatus,marketClient.storage.getStatus);
   useEffect(()=>{
     if(!open)return;
     const update=()=>setStats(marketClient.metrics.snapshot());update();
@@ -52,6 +54,19 @@ export function PerformancePanel(){
         {heap!==undefined&&<><dt>Memoria JS informada por el navegador</dt><dd>{mb(heap)}</dd></>}
         {storage!==undefined&&<><dt>Almacenamiento de este sitio</dt><dd>{mb(storage)}</dd></>}
       </dl>
+      {!storeStatus.available && <p role="status" data-testid="local-cache-unavailable" className="mt-3 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-200">Caché local no disponible. El análisis continúa en memoria y las velas se vuelven a consultar a Binance.</p>}
+      <div className="mt-3 space-y-2">
+        {!confirmClear
+          ? <button type="button" className="rounded-lg border border-slate-600 px-3 py-1.5 text-slate-200" onClick={()=>{setConfirmClear(true);setClearNotice('');}}>Borrar solo caché de velas</button>
+          : <div role="alert" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-amber-100">
+              <p>¿Borrar {stats.storedCandles} velas guardadas en la caché local del navegador? No borra estrellas, horarios, diario, alertas ni archivos.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="rounded-lg border border-amber-400 px-3 py-1.5" onClick={async()=>{const ok=await marketClient.storage.clear();if(ok)marketClient.releaseHistoryData();setClearNotice(ok?'Caché de velas borrada.':'No se pudo borrar la caché local.');setConfirmClear(false);setStats(marketClient.metrics.snapshot());}}>Confirmar borrado de caché</button>
+                <button type="button" className="rounded-lg border border-slate-600 px-3 py-1.5 text-slate-200" onClick={()=>setConfirmClear(false)}>Cancelar</button>
+              </div>
+            </div>}
+        {clearNotice && <p role="status" className="text-slate-300">{clearNotice}</p>}
+      </div>
       <p className="mt-3 text-slate-400">Contadores desde esta apertura. La transferencia corresponde al JSON REST sin comprimir; no incluye WebSocket. El almacenamiento del sitio incluye reportes y otras preferencias. Las duraciones usan performance.now() y conservan las últimas 200 muestras por familia.</p>
       <p className="mt-2 text-slate-400">Los límites de REST son independientes por pestaña y por worker: esta pestaña no comparte ni coordina su pausa con el worker de reportes.</p>
     </section>}
