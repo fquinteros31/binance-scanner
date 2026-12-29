@@ -5,10 +5,11 @@ export type RangePeriod=keyof typeof rangeHours;
 export type PriceRange={low:number;high:number;widthPct:number;positionPct?:number;zone:'Baja'|'Media'|'Alta'|'Sobre el rango'|'Bajo el rango'|'Sin amplitud';fromLowPct:number;toHighPct:number;start:number;end:number;resolution:number;updatedAt:number};
 export type PriceRanges=Partial<Record<RangePeriod,PriceRange>>;
 
-export function priceRanges(bars:LowBars|undefined,price:number,now:number,updatedAt:number):PriceRanges{
+export function priceRanges(bars:LowBars|undefined,price:number,now:number,updatedAt:number,only?:readonly RangePeriod[]):PriceRanges{
   const result:PriceRanges={};
   if(!bars||!Number.isFinite(price)||price<=0||now-updatedAt>180000)return result;
-  for(const period of Object.keys(rangeHours) as RangePeriod[]){
+  const periods = only ? only.filter(period => Object.hasOwn(rangeHours, period)) : Object.keys(rangeHours) as RangePeriod[];
+  for(const period of periods){
     const resolution=rangeHours[period]>24?3600000:300000;
     const start=Math.floor((now-rangeHours[period]*3600000)/resolution)*resolution;
     const slice=(resolution===3600000?bars.hourly??[]:bars.fast).filter(bar=>bar.time>=start&&bar.time<=now);

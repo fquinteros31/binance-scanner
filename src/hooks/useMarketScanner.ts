@@ -21,10 +21,13 @@ import { appendPrice, measurePace, type PriceSample, type Pace } from '../utils/
 import { FRESHNESS_MS, isQuoteFresh } from '../utils/freshness';
 import { isCancellation, isRateLimitError, resumeDelay } from '../services/marketError';
 import { useMarketQuotes } from './useMarketQuotes';
+import { needsMatch, normalizeHistoryNeeds, type HistoryNeeds } from '../utils/scannerNeeds';
+import type { RangePeriod } from '../utils/priceRange';
 
 type Analysis = { minutePace?: Pace; lowBars?: LowBars; recentCandles?: Candle[]; symbol: string; bases?: Record<string, number>; samples?: { intraday: Array<[number, number]>; hourly?: Array<[number, number]> }; technical?: Signal; history?: LowHistory; unusual?: UnusualBaseline; riseBaseScan?: RiseBaseScan; updatedAt?: number; module: ScannerModule; error?: string };
 const noPins: string[] = [];
-export function useMarketScanner(module: ScannerModule, minVolume: number, search: string, pinned: string[] = noPins, includeLong = false, scanEnabled = true, dataEnabled = true) {
+export function useMarketScanner(module: ScannerModule, minVolume: number, search: string, pinned: string[] = noPins, historyNeeds: HistoryNeeds | boolean = false, scanEnabled = true, dataEnabled = true, rangePeriod: RangePeriod = '4h') {
+  const needs = normalizeHistoryNeeds(historyNeeds, module);
   const [stockSymbols,setStockSymbols]=useState(()=>knownBStockSymbols());
   const [catalogReady,setCatalogReady]=useState(false);
   useEffect(()=>{const c=new AbortController();fetchCatalog(c.signal).then(catalog=>{if(!c.signal.aborted)setStockSymbols(old=>new Set([...old,...catalog.assets.map(a=>a.symbol)]));}).catch(()=>{}).finally(()=>{if(!c.signal.aborted)setCatalogReady(true);});return()=>c.abort();},[]);
@@ -106,11 +109,11 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
         if (controller.signal.aborted) return;
         const batch = candidates.slice(i, i + 6).filter(t => {
           const cached = analysesRef.current.get(`${module}:${t.symbol}`);
-          return !cached?.updatedAt || Date.now() - cached.updatedAt >= FRESHNESS_MS.scannerReload || cached.error || (includeLong && (!cached.samples?.hourly || !cached.lowBars?.daily));
+          return !cached?.updatedAt || Date.now() - cached.updatedAt >= FRESHNESS_MS.scannerReload || !!cached.error || needsMatch(needs, cached);
         });
         if (batch.length) {
           try {
-            const data = await marketClient.scan(batch.map(t => t.symbol), module, controller.signal, includeLong, tickersRef.current);
+            const data = await marketClient.scan(batch.map(t => t.symbol), module, controller.signal, needs, tickersRef.current);
             if (controller.signal.aborted) return;
             failed += data.filter((a: Analysis) => a.error).length;
             setAnalyses(previous => { const next = new Map(previous); for (const item of data) next.set(`${module}:${item.symbol}`, item); return next; });
@@ -141,7 +144,7 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
     };
     cycle();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [module, minVolume, search, refreshId, tickers.size > 0, pinned, includeLong, scanEnabled,stockSymbols,catalogReady]);
+  }, [module, minVolume, search, refreshId, tickers.size > 0, pinned, needs.hourly, needs.daily, scanEnabled, stockSymbols, catalogReady]);
 
   const stats = useMemo(() => calculateAbnormalThresholds([...tickers.values()].filter(t=>!scanEnabled||!cryptoOnlyModule(module)||!stockSymbols.has(t.symbol))), [tickers,scanEnabled,module,stockSymbols]);
   const coins = useMemo(() => [...tickers.values()].filter(t=>!scanEnabled||!cryptoOnlyModule(module)||(catalogReady&&!stockSymbols.has(t.symbol))).map(raw => {
@@ -158,7 +161,7 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
     }
     coin.rapidDropHistory = fresh && a.lowBars?.fast ? rapidDropHistory(a.lowBars.fast) : undefined;
     const observed = lowSamples.current.get(raw.symbol)?.[0];
-    coin.priceRanges = module==='bottoms'&&fresh ? priceRanges(a.lowBars,coin.lastPrice,now,a.updatedAt??0) : undefined;
+    coin.priceRanges = module==='bottoms'&&fresh ? priceRanges(a.lowBars,coin.lastPrice,now,a.updatedAt??0,[rangePeriod]) : undefined;
     coin.windowLows = fresh ? rollingLows(a.lowBars, coin.lastPrice, now, a.updatedAt ?? 0, observed ? { at: observed[0], price: observed[1] } : undefined) : undefined;
     coin.recentLow = recentLow(fresh ? a.recentCandles : undefined, lowSamples.current.get(raw.symbol) ?? [], coin.lastPrice, raw.closeTime, a?.updatedAt ?? 0, now);
     // Dos lecturas separadas: minuto cerrado para Ritmo/columnas y observado para movimiento y alertas.
@@ -197,7 +200,7 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
       }
     }
     return coin;
-  }), [tickers, analyses, module, stats, now, paces, momentums, books,scanEnabled,stockSymbols,catalogReady]);
+  }), [tickers, analyses, module, stats, now, paces, momentums, books, scanEnabled, stockSymbols, catalogReady, rangePeriod]);
   // Estado del transporte separado de la frescura de cada símbolo (closeTime por cotización).
   const feedStatus = dataEnabled ? marketFeed.status(now) : undefined;
   const rateLimit = marketClient.rateLimit(Math.max(now, pauseActive ? Date.now() : now));

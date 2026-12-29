@@ -998,7 +998,8 @@ test('five-minute columns and recent rebound work across all modules without ext
     await expect(row.getByTestId('recent-low')).toContainText('+5.00%');
   }
   const intervals = [...new Set(calls.filter(u => u.pathname.endsWith('/klines')).map(u => u.searchParams.get('interval')!))];
-  expect(intervals).toEqual(expect.arrayContaining(['1m', '5m', '1h']));
+  expect(intervals).toEqual(expect.arrayContaining(['1m', '5m']));
+  expect(intervals).not.toContain('1h');
   expect(intervals.every(interval => ['1m', '5m', '1h', '1d'].includes(interval))).toBe(true);
   expect(errors).toEqual([]);
 });

@@ -11,6 +11,7 @@ import { isCompleteTicker } from './marketQuote';
 import { isExchangeAsset } from '../utils/assets';
 import { unusualBaseline } from '../utils/unusual';
 import { scanRiseBases } from '../utils/riseBases';
+import { normalizeHistoryNeeds, type HistoryNeeds } from '../utils/scannerNeeds';
 import { MarketError, formatCountdown, isCancellation, isMarketError, isRateLimitError, pauseMessage } from './marketError';
 
 type CacheEntry = { data: any; at: number };
@@ -222,7 +223,8 @@ export class MarketService {
     return parseCandles(await this.cached(path,60_000,signal,undefined,force), intervalSizes[interval]);
   }
 
-  async scan(symbols: string[], module: ScannerModule, signal?: AbortSignal, includeLong = false, tickerIndex?: ReadonlyMap<string, BinanceTicker>) {
+  async scan(symbols: string[], module: ScannerModule, signal?: AbortSignal, historyNeeds: HistoryNeeds | boolean = false, tickerIndex?: ReadonlyMap<string, BinanceTicker>) {
+    const needs = normalizeHistoryNeeds(historyNeeds, module);
     const allowed = await this.symbols(signal);
     const stocks=cryptoOnlyModule(module)?knownBStockSymbols():new Set<string>();
     const requested = [...new Set(symbols)].filter(s => allowed.has(s)&&!stocks.has(s)).slice(0, 8);
@@ -251,9 +253,9 @@ export class MarketService {
           let history;
           const lowBars: { fast: Candle[]; hourly?: Candle[]; daily?: Candle[] } = { fast: intraday };
           const samples: { intraday: Array<[number, number]>; hourly?: Array<[number, number]> } = { intraday: intraday.map(k => [k.closeTime, k.close]) };
-          if (module === 'bottoms' || includeLong) lowBars.daily = await this.candles(symbol, '1d', 370, signal);
-          if (module === 'bottoms') history = historicalLows(lowBars.daily!, +ticker.lastPrice, this.clock());
-          if (module !== 'bottoms' || includeLong) {
+          if (needs.daily) lowBars.daily = await this.candles(symbol, '1d', 370, signal);
+          if (module === 'bottoms' && lowBars.daily) history = historicalLows(lowBars.daily, +ticker.lastPrice, this.clock());
+          if (needs.hourly) {
             const hourly = await this.candles(symbol, '1h', 340, signal);
             lowBars.hourly = hourly;
             samples.hourly = hourly.map(k => [k.closeTime, k.close]);

@@ -32,6 +32,7 @@ import { ConfirmationAlerts } from './utils/confirmationAlerts';
 import { useDisplayMemory, useArrivalNumbers } from './hooks/useDisplayMemory';
 import { displayPlanFor, displaySignalFor } from './utils/displayMemory';
 import { useTableLayout } from './hooks/useTableLayout';
+import { scannerHistoryNeeds } from './utils/scannerNeeds';
 import { matchesTableFilters, sortTableRows, type PaceFilter, type DirectionFilter, type StateFilter } from './utils/tableOrder';
 import { unusualScore } from './utils/ranking';
 import { useRetainedRows } from './hooks/useRetainedRows';
@@ -142,9 +143,12 @@ export default function App() {
   usePersistedPreference('binance_scanner_history', history);
   useEffect(() => { const id = setTimeout(() => setSearch(filter.searchQuery), 350); return () => clearTimeout(id); }, [filter.searchQuery]);
 
-  const needsLong = activeModule === 'bottoms' || lowColumns.some(p=>['2d','4d','7d','14d','30d','2m','3m','6m'].includes(p));
+  const historyNeeds = useMemo(() => {
+    const moduleMetrics: DropMetric[] = activeModule === 'dips' ? filter.selectedMetrics : activeModule === 'pumps' ? pump.metrics : activeModule === 'opportunities' ? opportunity.metrics : activeModule === 'pace' ? ['5mChange'] : [];
+    return scannerHistoryNeeds(activeModule, [...new Set([...moduleMetrics, ...columns.periods[activeModule]])], rangePeriod, lowColumns);
+  }, [activeModule, filter.selectedMetrics, pump.metrics, opportunity.metrics, columns.periods, rangePeriod, lowColumns]);
   const scanMinVolume = activeModule === 'pumps' ? Math.min(filter.minVolumeUSDT, riseBaseMinVolume) : filter.minVolumeUSDT;
-  const market = useMarketScanner(activeModule, scanMinVolume, search, activePins, needsLong, scanEnabled, dataEnabled);
+  const market = useMarketScanner(activeModule, scanMinVolume, search, activePins, historyNeeds, scanEnabled, dataEnabled, rangePeriod);
   useEffect(() => { setHasLoadedScanner(false); }, [activeModule]);
   useEffect(() => { if (!market.loading && (market.coins.length > 0 || market.progress.total > 0)) setHasLoadedScanner(true); }, [market.loading, market.coins.length, market.progress.total]);
   const bstockSymbols=market.stockSymbols;
