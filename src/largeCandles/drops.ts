@@ -6,7 +6,7 @@ export type DropOutcome='full'|'partial'|'none'|'watching'|'incomplete';
 export const dropOutcomeLabels:Record<DropOutcome,string>={full:'Recuperación completa',partial:'Rebote incompleto',none:'Sin rebote',watching:'Observación en curso',incomplete:'Datos incompletos'};
 export type DropEvent={at:number;closeAt:number;open:number;high:number;low:number;close:number;dropPct:number;closePct:number;volumeUSDT:number};
 export type DropReading=DropEvent&{outcome:DropOutcome;observationEnd:number;observedUntil:number;expected:number;observed:number;maximumPrice:number;latestPrice:number;subsequentLow:number;reboundPct:number;recoveredPct:number;latestRecoveredPct:number;recoveredAt?:number;error?:string};
-export type DropSummary={symbol:string;events:DropReading[];observed:number;screened:number;expected:number;error?:string;counts:Record<DropOutcome,number>;eventDays:number;averageGapDays?:number;eventsPerDay?:number};
+export type DropSummary={symbol:string;events:DropReading[];observed:number;screened:number;expected:number;observedCandles:number;discardedDaily:number;expectedCandles:number;missingCandles:number;coverageComplete:boolean;error?:string;counts:Record<DropOutcome,number>;eventDays:number;averageGapDays?:number;eventsPerDay?:number};
 
 export function dropEvent(bar:Candle,thresholdPct:number):DropEvent|undefined{
   if(![bar.open,bar.high,bar.low,bar.close,bar.volume,thresholdPct].every(Number.isFinite)||bar.open<=0||bar.low<=0||bar.volume<=0||thresholdPct<=0)return;
@@ -35,7 +35,8 @@ export function summarizeDrops(symbol:string,events:DropReading[],observed:numbe
   const ordered=[...new Map(events.map(event=>[event.at,event])).values()].sort((a,b)=>a.at-b.at);
   const counts:Record<DropOutcome,number>={full:0,partial:0,none:0,watching:0,incomplete:0};
   ordered.forEach(event=>counts[event.outcome]++);
-  return {symbol,events:ordered,observed,screened,expected,error,counts,eventDays:new Set(ordered.map(event=>chileDate(event.at))).size,
+  const missingCandles=Math.max(0,expected-observed-screened),coverageComplete=expected>0&&missingCandles===0&&!error;
+  return {symbol,events:ordered,observed,screened,expected,observedCandles:observed,discardedDaily:screened,expectedCandles:expected,missingCandles,coverageComplete,error,counts,eventDays:new Set(ordered.map(event=>chileDate(event.at))).size,
     averageGapDays:ordered.length>1?(ordered.at(-1)!.at-ordered[0].at)/(ordered.length-1)/86400000:undefined,
     eventsPerDay:observed+screened>0?ordered.length/((observed+screened)*largeTimeframes[timeframe]/86400000):undefined};
 }

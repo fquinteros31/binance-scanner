@@ -43,6 +43,9 @@ test('large drops submodule classifies rebounds, filters reports, retains both t
   await module.getByLabel('Fecha final caídas grandes').fill('2026-10-01');
   await module.getByRole('button',{name:'Analizar caídas',exact:true}).click();
   await expect(module.getByRole('status')).toContainText('Análisis de caídas completado',{timeout:30000});
+  await expect(module.getByTestId('scan-elapsed')).toContainText('Tiempo transcurrido');
+  await expect(module.getByTestId('scan-partial-summary')).toContainText(/Resultados parciales: 0 de \d+/);
+  await expect(module.getByTestId('large-coverage-status')).toContainText('Cobertura completa.');
   const table=module.getByRole('table',{name:'Ranking de caídas grandes',exact:true});
   await expect(table.locator('tbody tr')).toHaveCount(3);
   const aaa=table.locator('tbody tr').filter({hasText:'AAAUSDT'}),bbb=table.locator('tbody tr').filter({hasText:'BBBUSDT'}),ccc=table.locator('tbody tr').filter({hasText:'CCCUSDT'});

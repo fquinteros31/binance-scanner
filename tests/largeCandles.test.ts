@@ -6,6 +6,7 @@ import { eventReportWindow,generateLargeCandleReport } from '../src/largeCandles
 import { scanLargeSymbol,scanLargeCandles,validateLargeQuery,clearLargeHistoryCache,type LargeQuery } from '../src/largeCandles/service';
 import { marketClient } from '../src/services/market';
 import { MarketError, isRateLimitError } from '../src/services/marketError';
+import { largeCoverageStatus, resolveLargeDateRange } from '../src/largeCandles/validation';
 
 test.beforeEach(()=>{clearLargeHistoryCache();marketClient.releaseHistoryData();});
 
@@ -214,4 +215,24 @@ test('event second details compact quiet spans but preserve an intrasecond round
     assert.match(report.content,/100 \| 105 \| 95 \| 100/);
     assert.match(report.content,/600 \| 6000/);
   }finally{marketClient.cached=original;}
+});
+
+test('G06 shared validation and summary expose differentiated coverage counts', () => {
+  const partial = summarizeLargeCandles('AAAUSDT', [], 100, 150, '1m');
+  assert.equal(partial.observedCandles, 100);
+  assert.equal(partial.discardedDaily, 0);
+  assert.equal(partial.expectedCandles, 150);
+  assert.equal(partial.missingCandles, 50);
+  assert.equal(partial.coverageComplete, false);
+  const complete = summarizeLargeCandles('AAAUSDT', [], 0, 100, '1m', undefined, 100);
+  assert.equal(complete.missingCandles, 0);
+  assert.equal(complete.coverageComplete, true);
+  assert.equal(largeCoverageStatus([complete], 0), 'Sin eventos, cobertura completa.');
+  assert.equal(largeCoverageStatus([partial], 0), 'No se pudo verificar todo el periodo.');
+  assert.equal(largeCoverageStatus([complete], 2), 'Cobertura completa.');
+  const now = Date.parse('2026-10-02T15:00:00Z');
+  assert.throws(() => resolveLargeDateRange({ period: 'custom', start: '2026-10-03', end: '2026-10-02' }, now), /rango/);
+  assert.throws(() => resolveLargeDateRange({ period: 'custom', start: '2026-02-30', end: '2026-03-01' }, now), /fechas/);
+  assert.throws(() => resolveLargeDateRange({ period: 'custom', start: '2026-10-01', end: '2026-10-03' }, now), /hasta hoy/);
+  assert.equal(resolveLargeDateRange({ period: 'custom', start: '2026-10-01', end: '2026-10-03' }, now, { allowFuture: true }).endDate, '2026-10-03');
 });

@@ -45,6 +45,8 @@ test('large candle module ranks repeated upward wicks, filters their closes, lis
   const analysisStart=calls.length;
   await module.getByRole('button',{name:'Analizar historial',exact:true}).click();
   await expect(module.getByRole('status')).toContainText('Análisis completado');
+  await expect(module.getByTestId('scan-elapsed')).toContainText('Tiempo transcurrido');
+  await expect(module.getByTestId('large-coverage-status')).toContainText('Cobertura completa.');
   const table=module.getByRole('table',{name:'Ranking de velas grandes'}),rows=table.locator('tbody tr');
   await expect(rows).toHaveCount(2);
   await expect(table).not.toContainText('CCCUSDT');
@@ -55,6 +57,7 @@ test('large candle module ranks repeated upward wicks, filters their closes, lis
   await expect(rows.first().locator('td').nth(3)).toHaveText('2');
   await expect(rows.first().locator('td').nth(4)).toHaveText('1');
   await expect(rows.first()).toContainText('1440/1440');
+  await expect(rows.first()).toContainText('Observadas 1440 · descartadas por rango diario 0 · esperadas 1440 · faltantes 0');
   await module.getByRole('button',{name:'Ver eventos AAAUSDT',exact:true}).click();
   const detail=page.getByRole('dialog',{name:'Eventos AAAUSDT'});
   await expect(detail.locator('tbody tr')).toHaveCount(3);
@@ -88,7 +91,7 @@ test('large candle module ranks repeated upward wicks, filters their closes, lis
   expect(secondsContent.match(/Cobertura: 1200\/1200/g)).toHaveLength(3);
   expect(secondsContent.match(/^\| 2026-/gm)).toHaveLength(3600);
   expect(secondsContent).toContain('Segundos desde inicio');
-  const secondsCalls=calls.filter(url=>url.searchParams.get('interval')==='1s');
+  const secondsCalls=calls.filter(url=>url.searchParams.get('interval')==='1s'&&url.searchParams.get('symbol')==='AAAUSDT');
   expect(secondsCalls).toHaveLength(3);
   expect(Number(secondsCalls[0].searchParams.get('startTime'))).toBe(dayStart);
   expect(Number(secondsCalls.at(-1)!.searchParams.get('endTime'))).toBe(dayStart+40*60000-1000);

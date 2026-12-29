@@ -7,7 +7,7 @@ export type CandleOutcome='consumed'|'maintained'|'atHigh';
 export const outcomeLabels:Record<CandleOutcome,string>={consumed:'Consumida',maintained:'Mantenida',atHigh:'Cerró en máximo'};
 export type LargeSettings={thresholdPct:number;retentionPct:number;basis:'open'|'low';timeframe:LargeTimeframe};
 export type LargeEvent={at:number;closeAt:number;open:number;high:number;low:number;close:number;risePct:number;closePct:number;retainedPct:number;outcome:CandleOutcome;volumeUSDT:number};
-export type LargeSummary={symbol:string;events:LargeEvent[];observed:number;screened:number;expected:number;counts:Record<CandleOutcome,number>;eventDays:number;averageGapDays?:number;eventsPerDay?:number;error?:string};
+export type LargeSummary={symbol:string;events:LargeEvent[];observed:number;screened:number;expected:number;observedCandles:number;discardedDaily:number;expectedCandles:number;missingCandles:number;coverageComplete:boolean;counts:Record<CandleOutcome,number>;eventDays:number;averageGapDays?:number;eventsPerDay?:number;error?:string};
 
 export function largeEvent(bar:Candle,settings:LargeSettings):LargeEvent|undefined{
   const base=settings.basis==='open'?bar.open:bar.low;
@@ -24,7 +24,8 @@ export function summarizeLargeCandles(symbol:string,events:LargeEvent[],observed
   const sorted=[...new Map(events.map(event=>[event.at,event])).values()].sort((a,b)=>a.at-b.at);
   const counts={consumed:0,maintained:0,atHigh:0};
   for(const event of sorted)counts[event.outcome]++;
-  return {symbol,events:sorted,observed,screened,expected,counts,eventDays:new Set(sorted.map(event=>chileDate(event.at))).size,
+  const missingCandles=Math.max(0,expected-observed-screened),coverageComplete=expected>0&&missingCandles===0&&!error;
+  return {symbol,events:sorted,observed,screened,expected,observedCandles:observed,discardedDaily:screened,expectedCandles:expected,missingCandles,coverageComplete,counts,eventDays:new Set(sorted.map(event=>chileDate(event.at))).size,
     averageGapDays:sorted.length>1?(sorted.at(-1)!.at-sorted[0].at)/(sorted.length-1)/86400000:undefined,
     eventsPerDay:observed+screened>0?sorted.length/((observed+screened)*largeTimeframes[timeframe]/86400000):undefined,error};
 }

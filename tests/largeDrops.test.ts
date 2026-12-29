@@ -116,3 +116,25 @@ test('the drops universe excludes stock tokens even in a manual selection',async
   assert.deepEqual(seen,['AAAUSDT']);
   await assert.rejects(scanLargeDrops({...query,symbols:['UNKNOWNUSDT']},()=>{},()=>{},new AbortController().signal),/No disponibles/);
 });
+
+test('G06 drop summary separates coverage counts and reports declare ongoing observation', async () => {
+  assert.equal(dropEvent(bar(at, 95), 5), undefined);
+  assert.ok(dropEvent(bar(at, 94), 5));
+  const atClose = at + 59_999;
+  const observing = evaluateDropRebound(event(), [], 1, atClose + 60_000);
+  assert.equal(observing.outcome, 'watching');
+  assert.equal(observing.maximumPrice, event().close);
+  const summary = summarizeDrops('AAAUSDT', [observing], 100, 100, 250, '1m');
+  assert.equal(summary.observedCandles, 100);
+  assert.equal(summary.discardedDaily, 100);
+  assert.equal(summary.expectedCandles, 250);
+  assert.equal(summary.missingCandles, 50);
+  assert.equal(summary.coverageComplete, false);
+  const files = await dropReportFiles([summary], query, 'all', atClose + 60_000);
+  assert.match(files[0].content, /Observación: en curso \(resultados parciales/);
+  assert.match(files[0].content, /Cobertura parcial: 1 de 1 filas/);
+  assert.match(files[0].content, /Solo se exportan las filas y eventos visibles/);
+  const complete = summarizeDrops('AAAUSDT', [], 0, 100, 100, '1m');
+  assert.equal(complete.coverageComplete, true);
+  assert.equal(complete.missingCandles, 0);
+});
