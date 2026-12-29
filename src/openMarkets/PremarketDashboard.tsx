@@ -2,7 +2,6 @@ import { useEffect,useMemo,useRef,useState,type MutableRefObject,type ReactNode 
 import { cryptoProxySymbols } from '../historical/cryptoProxies';
 import { LastDropCell } from '../components/LastDropCell';
 import type { LastDrop } from '../utils/lastUnusualDrop';
-import { chileDate,chileToUtc } from '../historical/time';
 import type { Candle } from '../utils/analysis';
 import { asRecord, readPreference, writePreference } from '../services/preferences';
 import type { MarketRow } from './useOpenMarketData';

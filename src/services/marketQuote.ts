@@ -46,6 +46,52 @@ export type MiniTickerQuote = {
   closeTime: number;
 };
 
+export type ExchangeSymbol = {
+  symbol: string;
+  status?: string;
+  isSpotTradingAllowed?: boolean;
+  quoteAsset?: string;
+  baseAsset?: string;
+  filters: Array<{ filterType?: string; tickSize?: string; [key: string]: unknown }>;
+  [key: string]: unknown;
+};
+
+// Convierte respuestas REST sin tipar en registros; undefined indica que la raíz no es un arreglo.
+export function parseObjectArray(raw: unknown): Array<Record<string, unknown>> | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.flatMap(item => item && typeof item === 'object' && !Array.isArray(item) ? [item as Record<string, unknown>] : []);
+}
+
+// Valida la forma de /exchangeInfo; conserva los campos originales para los consumidores existentes.
+export function parseExchangeInfo(raw: unknown): ExchangeSymbol[] | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const list = (raw as { symbols?: unknown }).symbols;
+  if (!Array.isArray(list)) return undefined;
+  return list.flatMap(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+    const record = item as Record<string, unknown>;
+    if (typeof record.symbol !== 'string' || !record.symbol) return [];
+    const filters = Array.isArray(record.filters) ? record.filters.flatMap(filter => {
+      if (!filter || typeof filter !== 'object' || Array.isArray(filter)) return [];
+      const value = filter as Record<string, unknown>;
+      return [{
+        ...value,
+        filterType: typeof value.filterType === 'string' ? value.filterType : undefined,
+        tickSize: typeof value.tickSize === 'string' ? value.tickSize : undefined,
+      }];
+    }) : [];
+    return [{
+      ...record,
+      symbol: record.symbol,
+      status: typeof record.status === 'string' ? record.status : undefined,
+      isSpotTradingAllowed: record.isSpotTradingAllowed === true,
+      quoteAsset: typeof record.quoteAsset === 'string' ? record.quoteAsset : undefined,
+      baseAsset: typeof record.baseAsset === 'string' ? record.baseAsset : undefined,
+      filters,
+    }];
+  });
+}
+
 function finiteNumber(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value !== 'string' || value.trim() === '') return undefined;

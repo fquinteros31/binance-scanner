@@ -1,11 +1,10 @@
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { createPortal } from 'react-dom';
-import { addDays,chileDate,validChileLocal } from '../historical/time';
+import { addDays,chileDate } from '../historical/time';
 import { reportDayStart } from '../historical/dayFilter';
 import { downloadReport } from '../bstocks/report';
 import { historicalZip } from '../historical/zip';
 import { historicalFileByteLimit } from '../historical/markdownSize';
-import { largeTimeframes } from './analysis';
 import type { LargeProgress } from './service';
 import { fetchCoinLowDistances } from './service';
 import { lowDistanceHeaders,type CoinLowDistances } from './lowDistances';

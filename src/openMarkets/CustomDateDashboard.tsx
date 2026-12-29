@@ -4,6 +4,7 @@ import { initialCatalog } from '../bstocks/catalog';
 import { historicalCandles } from '../historical/binance';
 import { chileDate,chileTime,displayDate } from '../historical/time';
 import { marketClient } from '../services/market';
+import { parseObjectArray } from '../services/marketQuote';
 import type { LastDrop } from '../utils/lastUnusualDrop';
 import { latestMinuteDrop } from './lastMinuteDrop';
 import { SortableMarketTable,type MarketColumn } from './SortableMarketTable';
@@ -73,8 +74,8 @@ export function CustomDateDashboard({pins,togglePin,minimumMovementPct,accumulat
         const allowed=await marketClient.symbols(signal);
         let quotes=new Map<string,Quote>();
         try{
-          const raw=await marketClient.cached('/ticker/24hr',10000,signal);
-          if(Array.isArray(raw))quotes=new Map(raw.filter(item=>Number.isFinite(+item.lastPrice)&&+item.lastPrice>0).map(item=>[item.symbol,{price:+item.lastPrice,change24h:+item.priceChangePercent}]));
+          const raw=parseObjectArray(await marketClient.cached('/ticker/24hr',10000,signal));
+          if(raw)quotes=new Map(raw.flatMap(item=>{const symbol=typeof item.symbol==='string'?item.symbol:'',last=Number(item.lastPrice);return symbol&&Number.isFinite(last)&&last>0?[[symbol,{price:last,change24h:Number(item.priceChangePercent)}] as const]:[];}));
         }catch{ /* Historical data remain available if the spot quote endpoint fails. */ }
         const selected=symbols.filter(symbol=>allowed.has(symbol));
         const jobs=selected.flatMap(symbol=>windows.map(window=>({symbol,window})));

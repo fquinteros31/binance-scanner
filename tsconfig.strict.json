@@ -1,0 +1,31 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": [
+    "src/utils/**/*.ts",
+    "src/services/market.ts",
+    "src/services/marketFeed.ts",
+    "src/services/marketQuote.ts",
+    "src/historical/reportPlan.ts",
+    "src/historical/reportData.ts",
+    "src/historical/reportMarkdown.ts",
+    "src/historical/reportStream.ts",
+    "src/historical/markdownSize.ts",
+    "server/historicalApi.ts",
+    "server/historicalStore.ts",
+    "server/historicalRunner.ts",
+    "server/reportZip.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    ".review",
+    "test-results",
+    "playwright-report",
+    "src/utils/customRange.ts"
+  ]
+}

@@ -1,4 +1,4 @@
-import { chromium, type Page } from '@playwright/test';
+import { chromium } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { fixture, fixtureDiagnostics } from '../tests/browser/fixtures/scanner';
@@ -96,7 +96,6 @@ async function main() {
   const recoveryEvents: Array<Record<string, number | boolean>> = [];
   let nextSwitch = 0;
   while (Date.now() - startedAt < durationMs) {
-    const elapsed = Date.now() - startedAt;
     const destination = destinations[steps % destinations.length];
     await openModule(page, destination);
     steps++;

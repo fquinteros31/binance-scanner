@@ -1,7 +1,6 @@
 import React from 'react';
-import { TrendingDown, Flame, Zap, ArrowUpRight, BarChart3, Activity } from 'lucide-react';
+import { TrendingDown, Flame, ArrowUpRight, Activity } from 'lucide-react';
 import { ProcessedCoin, FilterConfig } from '../types';
-import { formatPrice } from '../utils/binance';
 
 interface StatsBannerProps {
   coins: ProcessedCoin[];

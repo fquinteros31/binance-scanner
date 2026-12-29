@@ -1,5 +1,6 @@
 import type { Candle } from '../utils/analysis';
 import { marketClient } from '../services/market';
+import { parseObjectArray } from '../services/marketQuote';
 import { candleSizes,historicalCandles } from './binance';
 import { openingDayWindow } from './dailySummary';
 import { filteredRollingRanges } from './dayFilter';
@@ -52,7 +53,7 @@ async function collectCompactSummary(symbol:string,part:Part,source:SharedHistor
 export async function spotQuotes(assets:string[],signal:AbortSignal):Promise<Map<string,SpotQuote>>{
   try{
     const raw=await marketClient.cached('/ticker/24hr',0,signal,'report'),observedAt=Date.now(),wanted=new Set(assets),result=new Map<string,SpotQuote>();
-    if(Array.isArray(raw))for(const item of raw)if(wanted.has(item.symbol)&&Number.isFinite(+item.lastPrice)&&+item.lastPrice>0)result.set(item.symbol,{price:String(item.lastPrice),observedAt});
+    for(const item of parseObjectArray(raw)??[]){const symbol=typeof item.symbol==='string'?item.symbol:'',price=Number(item.lastPrice);if(wanted.has(symbol)&&Number.isFinite(price)&&price>0)result.set(symbol,{price:String(item.lastPrice),observedAt});}
     return result;
   }catch(error){if(signal.aborted)throw error;return new Map();}
 }

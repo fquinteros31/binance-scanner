@@ -1,5 +1,6 @@
 import { useEffect,useMemo,useState } from 'react';
 import { marketClient } from '../services/market';
+import { parseObjectArray } from '../services/marketQuote';
 import { parseCandles,type Candle } from '../utils/analysis';
 import type { MarketColumn } from './SortableMarketTable';
 
@@ -34,9 +35,10 @@ export function useAccumulatedDays(active:boolean,symbols:string[],days:number,n
     const controller=new AbortController();
     const requested=new Set(symbolKey.split(','));
     void marketClient.cached('/ticker/24hr',10000).then(raw=>{
-      if(controller.signal.aborted||!Array.isArray(raw))return;
+      if(controller.signal.aborted)return;
+      const rows=parseObjectArray(raw);if(!rows)return;
       const next:Record<string,Quote>={};
-      for(const item of raw)if(requested.has(item.symbol)&&Number.isFinite(+item.lastPrice)&&+item.lastPrice>0&&Number.isFinite(+item.closeTime)&&Math.abs(Date.now()-Number(item.closeTime))<=30000)next[item.symbol]={price:+item.lastPrice,at:+item.closeTime};
+      for(const item of rows){const symbol=typeof item.symbol==='string'?item.symbol:'',price=Number(item.lastPrice),closeTime=Number(item.closeTime);if(requested.has(symbol)&&Number.isFinite(price)&&price>0&&Number.isFinite(closeTime)&&Math.abs(Date.now()-closeTime)<=30000)next[symbol]={price,at:closeTime};}
       setQuotes(next);
     }).catch(()=>{});
     return()=>controller.abort();

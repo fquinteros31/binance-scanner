@@ -7,7 +7,7 @@ import { marketClient } from '../services/market';
 import { historicalCandles } from '../historical/binance';
 import { bounceWindowStart,bounceWindowEnd,nextBounceBoundary,defaultBounceWindow,type BounceWindowConfig } from './bounceWindow';
 import { FRESHNESS_MS,isQuoteFresh } from '../utils/freshness';
-import { marketSessionDefinition, OPENING_START, OPENING_END, OPENING_LAST_MINUTE } from './marketSession';
+import { marketSessionDefinition, OPENING_START } from './marketSession';
 
 export { OPENING_START, OPENING_END, OPENING_LAST_MINUTE } from './marketSession';
 export type OpenMarketTab='crypto'|'opening'|'bounce'|'asia';
@@ -59,7 +59,7 @@ export function useOpenMarketData(active:boolean,tab:OpenMarketTab,asiaSymbols:s
         const added=newCatalogSymbols(availableStocksRef.current,merged);
         availableStocksRef.current=merged;
         catalogVersionRef.current++;
-        if(added.length)cache.current.forEach((bars,symbol)=>{if(added.includes(symbol))cache.current.delete(symbol);});
+        if(added.length)cache.current.forEach((_bars,symbol)=>{if(added.includes(symbol))cache.current.delete(symbol);});
         setAvailableStocks(merged);
       }
     }).catch(()=>{});

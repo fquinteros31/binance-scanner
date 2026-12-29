@@ -9,6 +9,8 @@
     "start": "node node_modules/vite/bin/vite.js --host localhost --port 3001",
     "preview": "node node_modules/vite/bin/vite.js preview --host localhost --port 3003",
     "lint": "node node_modules/typescript/bin/tsc --noEmit",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "typecheck:strict": "node node_modules/typescript/bin/tsc -p tsconfig.strict.json",
     "test": "node scripts/test.mjs",
     "test:ui": "node node_modules/@playwright/test/cli.js test"
   },

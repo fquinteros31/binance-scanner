@@ -104,9 +104,9 @@ test('F03: MarketService separa abortos de fallos y clasifica errores por tipo s
 
   let fetchStarted:()=>void=()=>{};
   const started=new Promise<void>(resolve=>{fetchStarted=resolve;});
-  const aborter=new MarketService(((url,init)=>{
+  const aborter=new MarketService(((_url,init)=>{
     fetchStarted();
-    return new Promise<Response>((resolve,reject)=>{
+    return new Promise<Response>((_resolve,reject)=>{
       const signal=(init as RequestInit).signal;
       signal?.addEventListener('abort',()=>reject(signal.reason ?? new DOMException('Aborted','AbortError')),{once:true});
     });

@@ -1,5 +1,5 @@
 import type { BottomTimeframe, ProcessedCoin, ScannerModule } from '../types';
-import { displayPlanFor as entryPlan, displaySignalFor } from '../utils/displayMemory';
+import { displayPlanFor as entryPlan } from '../utils/displayMemory';
 import { formatPrice } from '../utils/binance';
 import { formatPercent } from '../utils/scanner';
 

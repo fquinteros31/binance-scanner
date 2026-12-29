@@ -1,79 +1,50 @@
-﻿import { PerformancePanel } from './components/PerformancePanel';
-import { marketFeed } from './services/marketFeed';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { cryptoOnlyModule } from './utils/scannerUniverse';
-import { retentionMarketForUnusual } from './utils/unusualTable';
-import { rangeHours,type RangePeriod } from './utils/priceRange';
-import { bottomTimeframes } from './types';
+import type { RangeSelection } from './utils/customRangeTypes';
 import { MarketOverview } from './components/MarketOverview';
-import { CustomRangeControl } from './components/CustomRangeControl';
-import { useCustomRange, type RangeSelection } from './utils/customRange';
-import { rememberLastDrop } from './utils/lastUnusualDrop';
-import { tradeJournal } from './utils/tradeJournal';
 import { SignalResults } from './components/TradeInsights';
-import { LowColumns, useLowColumns } from './components/LowColumns';
-import { columnSettings, type ColumnSettings } from './utils/columnSettings';
-import { formatPrice } from './utils/binance';
+import { tradeJournal } from './utils/tradeJournal';
 import type { DropKind } from './utils/dropContext';
-import { sharedPins } from './utils/pins';
 import { mergeWatchList, partitionWatchSymbols } from './utils/watchLists';
-import { matchesMomentum, type MomentumFilter } from './utils/momentum';
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { AlertReason, AlertSource, AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig, SoundTone } from './types';
+import type { MomentumFilter } from './utils/momentum';
+import type { AlertSource, AlertTrigger, DropMetric, FilterConfig, ScannerModule } from './types';
 import { appendAlertHistory, buildAlertTrigger, deliveryDetailsFromPolicy, mergeAlertHistory, parseAlertHistory, type AlertHistoryInput } from './utils/alertHistory';
 import { alertCoordinationAvailable, alertDeliveryId, alertHistoryId, claimAudioDelivery } from './utils/alertCoordination';
 import { deliveryFor, type AlertDelivery, type AlertEvent } from './utils/alertPolicy';
 import { FRESHNESS_MS, isQuoteFresh } from './utils/freshness';
-import { ALARM_PROPERTY, alarmEnabled, migrateSavedAlarm } from './utils/alarmSettings';
-import { opportunityDefaults, type OpportunityConfig } from './utils/opportunities';
+import { ALARM_PROPERTY, alarmEnabled } from './utils/alarmSettings';
 import { entryPlan } from './utils/entry';
-import { UnusualAlerts } from './utils/unusualAlerts';
-import { unusualForMode, unusualModeLabels, validUnusualMode, type UnusualAlertMode } from './utils/unusualMode';
-import { MovementAlerts } from './utils/movementAlerts';
-import { ConfirmationAlerts } from './utils/confirmationAlerts';
-import { useDisplayMemory, useArrivalNumbers } from './hooks/useDisplayMemory';
-import { displayPlanFor, displaySignalFor } from './utils/displayMemory';
-import { useTableLayout } from './hooks/useTableLayout';
+import { useDisplayMemory } from './hooks/useDisplayMemory';
 import { scannerHistoryNeeds } from './utils/scannerNeeds';
-import { matchesTableFilters, sortTableRows, type PaceFilter, type DirectionFilter, type StateFilter } from './utils/tableOrder';
+import type { PaceFilter, DirectionFilter, StateFilter } from './utils/tableOrder';
 import { unusualScore } from './utils/ranking';
-import { useRetainedRows } from './hooks/useRetainedRows';
 import { useMarketScanner } from './hooks/useMarketScanner';
-import { marketClient } from './services/market';
 import { chileDate } from './historical/time';
 import { formatCountdown } from './services/marketError';
-import { intradayMetrics, metricFields, signalForCoin } from './utils/scanner';
-import { alertAudioReady, playAlertSound, stopAlertSounds, unlockAlertAudio } from './utils/audio';
+import { alertAudioReady, playAlertSound, stopAlertSounds } from './utils/audio';
 import { sendPushNotification } from './utils/notifications';
 import { ModuleSelector } from './components/ModuleSelector';
-import { ScannerTable } from './components/ScannerTable';
 import { StickyTableHeaders } from './components/StickyTableHeaders';
-import { ScannerToolbar } from './components/ScannerToolbar';
 import type { SimulatorSnapshot } from './components/OrderSimulatorModal';
 import type { OpenMarketsAlertRequest, OpenMarketsAlertResult } from './openMarkets/OpenMarketsDashboard';
-import { RapidDropMonitor,type RapidDropEvent } from './utils/rapidDrop';
-import { RapidDropPanel,type RapidDropConfig } from './components/RapidDropPanel';
+import { RapidDropPanel } from './components/RapidDropPanel';
 import { LowBreakPanel } from './components/LowBreakPanel';
-import { RapidRiseMonitor,type RapidRiseEvent } from './utils/rapidRise';
-import { RapidRisePanel,type RapidRiseConfig } from './components/RapidRisePanel';
-import { RiseBasesPanel, riseBaseVolumes } from './components/RiseBasesPanel';
+import { RapidRisePanel } from './components/RapidRisePanel';
 import { AppHeader } from './components/AppHeader';
 import { MonitorSummary, type MonitorEventSummary } from './components/MonitorSummary';
 import { latestRapidEvents } from './utils/rapidEvents';
 import type { LowBreakEvent } from './utils/lowBreak';
 import { getScreenCapabilities, initialScreen, initialScannerModule, type Destination } from './navigation';
-import { Button } from './components/ui/Button';
-import { AsyncState } from './components/ui/AsyncState';
-import { acceptExternalPreference, asRecord, pickBoolean, pickEnumArray, pickNumber, pickString, readPreference, subscribePreferences, storageUnavailable, writePreference, STORAGE_SESSION_MESSAGE } from './services/preferences';
+import { acceptExternalPreference, readPreference, subscribePreferences, storageUnavailable, STORAGE_SESSION_MESSAGE } from './services/preferences';
 import { usePersistedPreference } from './services/usePersistedPreference';
 import { evaluateModuleCoin, normalizeSearchQuery, selectModuleCoins, type ModuleSelectorConfig, type SelectionExplanation as SelectionExplanationData } from './utils/moduleSelection';
-import { scannerModules, scannerModuleLabels, useScannerPreferences } from './hooks/useScannerPreferences';
+import { scannerModuleLabels, useScannerPreferences } from './hooks/useScannerPreferences';
 import { useScannerRows } from './hooks/useScannerRows';
 import { useRapidMonitors } from './hooks/useRapidMonitors';
 import { useScannerAlerts, type AlertNotice, type RowAlert } from './hooks/useScannerAlerts';
 import type { AlertDeliveryRequest, DeliverAlert } from './hooks/alertEmitter';
 import { ScannerWorkspace } from './components/scanner/ScannerWorkspace';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
-import { lazy, Suspense } from 'react';
 
 const LargeCandlesModule = lazy(() => import('./largeCandles/LargeCandlesModule').then(m => ({ default: m.LargeCandlesModule })));
 const HistoricalReportsModule = lazy(() => import('./historical/HistoricalReportsModule').then(m => ({ default: m.HistoricalReportsModule })));
@@ -215,10 +186,8 @@ export default function App() {
     rangeSelection, rangeEnabled: !bstocksActive && !watchActive && !reportsActive && !marketsActive,
   });
   const {
-    unusualUniverse, watchRows, confirmedCount, unusualCount, unusualSort, onUnusualSort, retentionMarket,
-    unusualRetained, unusualArrivalRows, retained, arrivalRows, customRange, retainedRows, sorted, rowsHeld,
-    displayed, unusualTableRows, unusualPlans, unusualSorted, unusualDisplayed, unusualVisible,
-    retainedCount, uniqueMatchCount, starsOutside,
+    unusualUniverse, watchRows, confirmedCount, unusualCount, unusualSort, onUnusualSort, customRange, rowsHeld,
+    displayed, unusualDisplayed, unusualVisible, retainedCount, uniqueMatchCount, starsOutside,
   } = scannerRows;
   const alarms = { dips: alarmEnabled(sound, 'dips'), pumps: alarmEnabled(sound, 'pumps'), bottoms: alarmEnabled(sound, 'bottoms'), opportunities: alarmEnabled(sound, 'opportunities'), pace: alarmEnabled(sound, 'pace') };
   const toggleAlarm = (m: ScannerModule) => { if (alarms[m]) stopAlertSounds(); setSound(s => ({ ...s, [ALARM_PROPERTY[m]]: !alarms[m] })); };
@@ -334,7 +303,6 @@ export default function App() {
     else if (activeModule === 'pumps') setPump(p => ({ ...p, sortBy: field, sortOrder: order }));
     else setBottom(b => ({ ...b, sortBy: field, sortOrder: order }));
   };
-  const toggleMetric = (m: DropMetric) => setPump(p => ({ ...p, metrics: p.metrics.includes(m) ? p.metrics.length > 1 ? p.metrics.filter(x => x !== m) : p.metrics : [...p.metrics, m] }));
   const selectedCoin = [...displayed,...unusualDisplayed].find(c => c.symbol === selected) ?? market.coins.find(c => c.symbol === selected) ?? null;
   const simulatorLiveCoin = simulatorSnapshot ? market.coins.find(c => c.symbol === simulatorSnapshot.symbol) : null;
   const simulatorLiveQuote = simulatorLiveCoin && Number.isFinite(simulatorLiveCoin.lastPrice) && simulatorLiveCoin.lastPrice > 0 && isQuoteFresh(simulatorLiveCoin.priceUpdatedAt, market.now, FRESHNESS_MS.quoteAcrossModules)
@@ -356,7 +324,6 @@ export default function App() {
     const history:AlertHistoryInput[]=hits.flatMap(hit=>{const c=market.coins.find(c=>c.symbol===hit.symbol);return c?[{id:`unusual-${scope}-${c.symbol}-${now}`,source:scope==='watch'?'watch':'bstocks',sourceLabel:scope==='watch'?'Mi seguimiento':'bStocks',kind:'unusual',module:scope,symbol:c.symbol,baseAsset:c.baseAsset,quoteAsset:c.quoteAsset,observedAt:now,quoteAt:c.priceUpdatedAt,episode:`unusual:${scope}`,reasons:[{code:'unusual',label:'Movimiento inusual'}],priceAtTrigger:c.lastPrice,currentPrice:c.lastPrice,unusualWindows:hit.reading.events,dropPercent:c.priceChangePercent,highPrice24h:c.highPrice24h,lowPrice24h:c.lowPrice24h,volumeUSDT:c.quoteVolume24h,reboundPercent:c.reboundFromLowPercent,isNew:true}]:[];});
     deliverAlert({family:'unusual-watch',module:scope},{title:text,body:'Movimiento fuera del umbral seleccionado. Revisa el período y el rebote por separado.',tag:`unusual-${scope}`,history});
   };
-  const button = 'rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs hover:border-amber-300/60';
   const monitorEvents: MonitorEventSummary[] = [];
   const pushRapid = (items: MonitorEventSummary[]) => { for (const item of items) monitorEvents.push(item); };
   if (rapidDropSettings.crypto.enabled) pushRapid(latestRapidEvents<typeof rapidDrops[number]>(rapidDrops.filter(event => event.group === 'crypto'), rapidNow, rapidDropSettings.crypto.retentionMinutes).map(event => ({ panelId: 'rapid-drop-crypto', at: event.at, symbol: event.symbol, reason: `Cayó ${Math.abs(event.dropPct).toFixed(2)}% en ${event.seconds < 60 ? `${event.seconds} s` : `${Math.round(event.seconds / 60)} min`}` })));

@@ -156,9 +156,9 @@ test('B03: scan reutiliza un índice verificado de tickers y no vuelve a descarg
 test('B03: cached con force renueva la instantánea sin romper la deduplicación en curso', async () => {
   let calls = 0;
   const service = new MarketService((async () => { calls++; return new Response(JSON.stringify({ call: calls })); }) as typeof fetch);
-  assert.equal((await service.cached('/force-test', 100_000)).call, 1);
-  assert.equal((await service.cached('/force-test', 100_000)).call, 1);
-  assert.equal((await service.cached('/force-test', 100_000, undefined, undefined, true)).call, 2);
+  assert.equal((await service.cached('/force-test', 100_000) as { call: number }).call, 1);
+  assert.equal((await service.cached('/force-test', 100_000) as { call: number }).call, 1);
+  assert.equal((await service.cached('/force-test', 100_000, undefined, undefined, true) as { call: number }).call, 2);
   assert.equal(calls, 2);
 });
 
@@ -247,7 +247,7 @@ test('B04: durante la pausa devuelve caché válida con su fecha original y nunc
 test('B04: la pausa se comprueba también tras adquirir plaza y el cupo se libera siempre', async () => {
   let now = 10_000;
   const pending: Array<(response: Response) => void> = [];
-  const service = new MarketService(((url: string, options?: RequestInit) => {
+  const service = new MarketService(((_url: string, options?: RequestInit) => {
     assert.ok(options?.signal);
     return new Promise<Response>(resolve => { pending.push(resolve); });
   }) as typeof fetch, () => now);
@@ -310,7 +310,7 @@ test('B04: errores tipados distinguen red recuperable, HTTP, respuesta incoheren
   const beforeCancelFailures = service.metrics.snapshot().failures;
   let started!: () => void;
   const startedPromise = new Promise<void>(resolve => { started = resolve; });
-  const slow = new MarketService(((url: string, options?: RequestInit) => {
+  const slow = new MarketService(((_url: string, options?: RequestInit) => {
     started();
     return new Promise<Response>((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(options.signal!.reason), { once: true }));
   }) as typeof fetch, () => now);

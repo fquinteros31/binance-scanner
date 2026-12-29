@@ -1,6 +1,6 @@
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react';
 import { initialCatalog } from '../bstocks/catalog';
-import { chileDate,chileTime,chileToUtc } from '../historical/time';
+import { chileDate,chileTime } from '../historical/time';
 import { historicalCandles } from '../historical/binance';
 import { LastDropCell } from '../components/LastDropCell';
 import { rememberHistoricalDrop } from '../utils/lastUnusualDrop';
@@ -26,7 +26,7 @@ import { BouncePresets } from './BouncePresets';
 import { MarketSessionBar } from './MarketSessionBar';
 import { MarketSessionStatus } from './MarketSessionStatus';
 import { MarketSection } from './MarketSection';
-import { asRecord, pickBoolean, pickNumber, readPreference } from '../services/preferences';
+import { asRecord, readPreference } from '../services/preferences';
 import { usePersistedPreference, useSyncedPreference } from '../services/usePersistedPreference';
 import { marketSessionDefinition, marketTabNames, type MarketViewTab } from './marketSession';
 import { OPENING_START,OPENING_LAST_MINUTE } from './useOpenMarketData';

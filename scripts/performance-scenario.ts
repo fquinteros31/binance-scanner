@@ -1,6 +1,6 @@
 ﻿import { chromium, expect, type Browser, type BrowserContext, type Page, type Response as PlaywrightResponse } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { performance } from 'node:perf_hooks';
 import path from 'node:path';
@@ -31,7 +31,6 @@ const percentile = (values: number[], p: number) => {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))];
 };
 const median = (values: number[]) => percentile(values, 0.5);
-const average = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 const round = (value: number, digits = 2) => Math.round(value * 10 ** digits) / 10 ** digits;
 const parseMetric = (value: string | undefined) => {
   const parsed = Number(String(value ?? '').replace(/[^0-9.-]/g, ''));

@@ -51,10 +51,10 @@ function launchWorker(root:string):Launch{return(directory,exit)=>{
   worker.once('error',cause=>{error=cause;});worker.once('exit',code=>{exit(error??(code?new Error(`La tarea terminó inesperadamente (${code})`):undefined));markExited();});
   return {stop:async()=>{await worker.terminate();await exited;}};
 };}
-async function body(request:IncomingMessage){
+async function body(request:IncomingMessage):Promise<unknown>{
   let size=0;const chunks:Buffer[]=[];
   for await(const chunk of request){size+=chunk.length;if(size>1048576)throw new HttpError(413,'Configuración demasiado grande','payload_too_large');chunks.push(chunk);}
-  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;}
   catch{throw new HttpError(400,'La configuración no es un JSON válido','invalid_config');}
 }
 export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)){

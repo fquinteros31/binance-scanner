@@ -162,18 +162,6 @@ export function ScannerToolbar(props: ScannerToolbarProps) {
     clearViewFilters();
   };
 
-  const moduleDirty = module === 'dips'
-    ? filter.minDropPercent !== -5 || !sameSet(dipMetrics, dipDefaultMetrics) || filter.onlyOversold || filter.onlyRebounding
-    : module === 'pumps'
-      ? pump.threshold !== 5 || !sameSet(pump.metrics, pumpDefaultMetrics)
-      : module === 'bottoms'
-        ? bottom.distance !== 5 || !sameSet(bottom.timeframes, bottomDefaultTimeframes) || bottom.onlyRecovering
-        : module === 'opportunities'
-          ? opportunity.minScore !== 70 || !opportunity.confirmed || !opportunity.unusual || !opportunity.strong
-          : paceModule.min !== 0.1 || paceModule.direction !== 'both';
-  const viewDirty = onlyConfirmed || onlyUnusual || onlyPinned || onlyEarly || onlyRedContext
-    || paceFilter !== 'all' || directionFilter !== 'all' || stateFilter !== 'all' || dropFilter !== 'all' || momentumFilter !== 'all';
-
   const chips = useMemo(() => {
     const list: Array<{ key: string; label: string; remove: () => void }> = [];
     if (filter.searchQuery) list.push({ key: 'search', label: `Búsqueda: "${filter.searchQuery}"`, remove: () => setFilter(prev => ({ ...prev, searchQuery: '' })) });

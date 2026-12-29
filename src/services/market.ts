@@ -4,22 +4,29 @@ import { IndexedCandleStore } from './candleStore';
 import { SharedRequests } from './sharedRequest';
 import { CandleCache, intervalSizes } from './candleCache';
 import { cryptoOnlyModule,knownBStockSymbols } from '../utils/scannerUniverse';
-import { closedMinutePace } from '../utils/pace';
-import { parseCandles, rollingBase, historicalLows, evaluateSignal, type Candle } from '../utils/analysis';
+import { closedMinutePace, type Pace } from '../utils/pace';
+import { parseCandles, rollingBase, historicalLows, evaluateSignal, type Candle, type LowHistory, type Signal } from '../utils/analysis';
 import type { BinanceTicker, ScannerModule } from '../types';
-import { isCompleteTicker } from './marketQuote';
+import { isCompleteTicker, parseExchangeInfo, parseObjectArray } from './marketQuote';
 import { isExchangeAsset } from '../utils/assets';
-import { unusualBaseline } from '../utils/unusual';
-import { scanRiseBases } from '../utils/riseBases';
+import { unusualBaseline, type UnusualBaseline } from '../utils/unusual';
+import { scanRiseBases, type RiseBaseScan } from '../utils/riseBases';
 import { normalizeHistoryNeeds, type HistoryNeeds } from '../utils/scannerNeeds';
 import { MarketError, formatCountdown, isCancellation, isMarketError, isRateLimitError, pauseMessage } from './marketError';
 
-type CacheEntry = { data: any; at: number };
+type CacheEntry = { data: unknown; at: number };
 export type RateLimitState = {
   blocked: boolean;
   retryAt?: number;
   remainingMs: number;
   status?: number;
+};
+export type MarketScanResult = {
+  symbol: string; module: ScannerModule; bases?: Record<string, number | undefined>;
+  samples?: { intraday: Array<[number, number]>; hourly?: Array<[number, number]> };
+  lowBars?: { fast: Candle[]; hourly?: Candle[]; daily?: Candle[] };
+  minutePace?: Pace; recentCandles?: Candle[]; technical?: Signal; history?: LowHistory;
+  unusual?: UnusualBaseline; riseBaseScan?: RiseBaseScan; updatedAt?: number; error?: string;
 };
 // Browser-only public Binance client. No proxy, server routes or credentials.
 export class MarketService {
@@ -27,8 +34,8 @@ export class MarketService {
   readonly storage = new IndexedCandleStore(this.metrics,()=>this.clock());
   private scheduler = new RequestScheduler(this.metrics);
   private cache = new Map<string, CacheEntry>();
-  private pending = new SharedRequests<any>(()=>this.metrics.sharedRequests++);
-  private symbolSnapshot?: { info: any; symbols: Set<string> };
+  private pending = new SharedRequests<unknown>(()=>this.metrics.sharedRequests++);
+  private symbolSnapshot?: { info: unknown; symbols: Set<string> };
   readonly candleCache = new CandleCache((path,ttl,signal,priority)=>this.cached(path,ttl,signal,priority),()=>this.clock(),this.storage,this.metrics);
   private histories = new Map<string, { candles: Candle[]; minute: number }>();
   private blockedUntil = 0;
@@ -65,7 +72,7 @@ export class MarketService {
     return seconds * 1000;
   }
 
-  private async request(path: string, signal: AbortSignal, priority: RequestPriority): Promise<any> {
+  private async request(path: string, signal: AbortSignal, priority: RequestPriority): Promise<unknown> {
     signal?.throwIfAborted();
     // Comprobar la pausa antes de pedir plaza: las llamadas bloqueadas no consumen cupo ni cuentan como fallo.
     const beforeQueue = this.rateLimit();
@@ -119,7 +126,7 @@ export class MarketService {
     }
   }
 
-  private async cachedResult(path: string, ttl: number, signal: AbortSignal | undefined, priority: RequestPriority, force: boolean): Promise<{ data: any; at: number; stale: boolean }> {
+  private async cachedResult(path: string, ttl: number, signal: AbortSignal | undefined, priority: RequestPriority, force: boolean): Promise<{ data: unknown; at: number; stale: boolean }> {
     signal?.throwIfAborted();
     const entry = this.cache.get(path);
     if (!force && entry && this.clock() - entry.at < ttl) { this.metrics.cacheHits++; return { data: entry.data, at: entry.at, stale: false }; }
@@ -130,7 +137,7 @@ export class MarketService {
       throw this.pauseError(limit);
     }
     this.scheduler.promote(path, priority);
-    return this.pending.run(path, async sharedSignal => {
+    const result = await this.pending.run(path, async sharedSignal => {
       const data = await this.request(path, sharedSignal, priority);
       const at = this.clock();
       this.cache.delete(path);
@@ -139,11 +146,12 @@ export class MarketService {
         this.cache.set(path, { data, at });
         if (this.cache.size > 2500) this.cache.delete(this.cache.keys().next().value!);
       }
-      return { data, at, stale: false };
+      return { data, at, stale: false as const };
     }, signal);
+    return result as { data: unknown; at: number; stale: boolean };
   }
 
-  async cached(path: string, ttl: number, signal?: AbortSignal, priority:RequestPriority = path.startsWith('/ticker/')||path==='/exchangeInfo'?'live':'normal', force=false): Promise<any> {
+  async cached(path: string, ttl: number, signal?: AbortSignal, priority:RequestPriority = path.startsWith('/ticker/')||path==='/exchangeInfo'?'live':'normal', force=false): Promise<unknown> {
     return (await this.cachedResult(path, ttl, signal, priority, force)).data;
   }
 
@@ -154,19 +162,29 @@ export class MarketService {
 
   async symbols(signal?: AbortSignal, force=false): Promise<Set<string>> {
     const info = await this.cached('/exchangeInfo', 15 * 60_000, signal, 'live', force);
-    if (!Array.isArray(info.symbols)) throw new MarketError('No se pudo verificar Binance Spot', 'incoherent');
-    if (this.symbolSnapshot?.info === info) return this.symbolSnapshot.symbols;
-    const symbols = new Set<string>(info.symbols.filter((s: any) => s.status === 'TRADING' && s.isSpotTradingAllowed === true && s.quoteAsset === 'USDT' && !isExchangeAsset(s.baseAsset ?? s.symbol.slice(0, -4))).map((s: any) => s.symbol));
+    const entries = parseExchangeInfo(info);
+    if (!entries) throw new MarketError('No se pudo verificar Binance Spot', 'incoherent');
+    const snapshot = this.symbolSnapshot;
+    if (snapshot && snapshot.info === info) return snapshot.symbols;
+    const symbols = new Set<string>(entries
+      .filter(s => s.status === 'TRADING' && s.isSpotTradingAllowed === true && s.quoteAsset === 'USDT' && !isExchangeAsset(s.baseAsset ?? s.symbol.slice(0, -4)))
+      .map(s => s.symbol));
     this.symbolSnapshot = { info, symbols };
     return symbols;
   }
 
-  async tickers(signal?: AbortSignal, force=false) {
+  async tickers(signal?: AbortSignal, force=false): Promise<Array<BinanceTicker & { isSpot: true }>> {
     const symbols = await this.symbols(signal, force);
     const raw = await this.cached('/ticker/24hr', 10_000, signal, 'live', force);
-    if (!Array.isArray(raw)) throw new MarketError('Respuesta de mercado inválida', 'incoherent');
+    const rows = parseObjectArray(raw);
+    if (!rows) throw new MarketError('Respuesta de mercado inválida', 'incoherent');
     const now = this.clock();
-    return raw.filter(t => symbols.has(t?.symbol) && isCompleteTicker(t, now)).map(t => ({ ...t, isSpot: true }));
+    const accepted: Array<BinanceTicker & { isSpot: true }> = [];
+    for (const row of rows) {
+      if (!isCompleteTicker(row, now) || !symbols.has(row.symbol)) continue;
+      accepted.push({ ...row, isSpot: true });
+    }
+    return accepted;
   }
 
   releaseHistoryData(symbol?:string,interval?:string){
@@ -230,14 +248,14 @@ export class MarketService {
     return parseCandles(await this.cached(path,60_000,signal,undefined,force), intervalSizes[interval]);
   }
 
-  async scan(symbols: string[], module: ScannerModule, signal?: AbortSignal, historyNeeds: HistoryNeeds | boolean = false, tickerIndex?: ReadonlyMap<string, BinanceTicker>) {
+  async scan(symbols: string[], module: ScannerModule, signal?: AbortSignal, historyNeeds: HistoryNeeds | boolean = false, tickerIndex?: ReadonlyMap<string, BinanceTicker>): Promise<MarketScanResult[]> {
     const needs = normalizeHistoryNeeds(historyNeeds, module);
     const allowed = await this.symbols(signal);
     const stocks=cryptoOnlyModule(module)?knownBStockSymbols():new Set<string>();
     const requested = [...new Set(symbols)].filter(s => allowed.has(s)&&!stocks.has(s)).slice(0, 8);
     // Un índice verificado de cotizaciones evita descargar todos los tickers en cada lote.
-    const bySymbol: ReadonlyMap<string, BinanceTicker> = tickerIndex ?? new Map((await this.tickers(signal)).map(t => [t.symbol, t as BinanceTicker]));
-    const results = [];
+    const bySymbol: ReadonlyMap<string, BinanceTicker> = tickerIndex ?? new Map((await this.tickers(signal)).map(t => [t.symbol, t]));
+    const results: MarketScanResult[] = [];
     // Two workers prevent a large scan from filling the upstream request queue.
     let cursor = 0;
     const workers = Array.from({ length: 2 }, async () => {
@@ -245,7 +263,7 @@ export class MarketService {
         signal?.throwIfAborted();
         const symbol = requested[cursor++];
         try {
-          const ticker: any = bySymbol.get(symbol);
+          const ticker = bySymbol.get(symbol);
           if (!ticker) continue;
           const minuteObservedAt = this.clock();
           const minutes = await this.candles(symbol, '1m', 22, signal);

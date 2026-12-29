@@ -3,11 +3,8 @@ import { marketClient } from '../services/market';
 import type { Candle } from './analysis';
 import { chileToUtc, validChileLocal } from '../historical/time';
 
-export type RangeSelection = { version: 2; date: string; start: string; end: string; revision: number };
-export type RangeCoverage = 'complete' | 'partial';
-export type RangeBaseReading = { low: number; at: number; start: number; end: number; coverage: RangeCoverage };
-export type RangeReading = RangeBaseReading & { distance?: number };
-export type RangeCounts = { complete: number; partial: number; failed: number; pending: number };
+import type { RangeBaseReading, RangeCounts, RangeReading, RangeSelection } from './customRangeTypes';
+export type { RangeBaseReading, RangeCounts, RangeCoverage, RangeReading, RangeSelection } from './customRangeTypes';
 
 const RANGE_SIZE = 5 * 60_000;
 const EMPTY_SNAPSHOT: { key: string; readings: Record<string, RangeBaseReading>; failed: string[] } = { key: '', readings: {}, failed: [] };

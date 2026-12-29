@@ -60,7 +60,7 @@ export type ScannerWorkspaceProps = {
 export function ScannerWorkspace({
   activeModule, market, hasLoadedScanner, notice, toolbar, rowAlerts, lowColumns, togglePin,
   displayed, unusualVisible, searchMiss, clearViewFilters, setSelected, freezeRows, setFreezeRows,
-  rowsHeld, matchCount, retainedCount, starsOutside, unusualSort, onUnusualSort, sort, onSort,
+  matchCount, unusualSort, onUnusualSort, sort, onSort,
   view, showMetrics, columns, rangePeriod, customRange, rangeSelection, setRangeSelection,
   riseBaseMinVolume, setRiseBaseMinVolume, setPointerInside, setKeyboardInside, setTouchUntil,
 }: ScannerWorkspaceProps) {

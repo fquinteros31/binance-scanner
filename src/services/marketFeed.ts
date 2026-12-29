@@ -1,8 +1,8 @@
 import { marketClient } from './market';
 import { MarketError } from './marketError';
-import { isMinimalQuote, parseMiniTicker, type MiniTickerQuote } from './marketQuote';
+import { isMinimalQuote, parseMiniTicker, parseObjectArray, type MiniTickerQuote } from './marketQuote';
 
-export type MarketQuote = { symbol: string; lastPrice: string; closeTime: number; [key: string]: any };
+export type MarketQuote = { symbol: string; lastPrice: string; closeTime: number; [key: string]: unknown };
 type Listener = (items: MarketQuote[], live: boolean) => void;
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -76,7 +76,7 @@ export class MarketFeed {
       if (!isMinimalQuote(item, now)) continue;
       const old = this.quotes.get(item.symbol);
       if (old && old.closeTime > +item.closeTime) continue;
-      const next = { ...old, ...item, closeTime: +item.closeTime };
+      const next: MarketQuote = { ...old, ...item, closeTime: +item.closeTime };
       if (old && Object.keys(next).every(key => Object.is(old[key], next[key]))) continue;
       this.quotes.set(item.symbol, next); accepted.push(next);
     }
@@ -85,8 +85,15 @@ export class MarketFeed {
 
   async snapshot(signal?: AbortSignal): Promise<ReadonlyMap<string, MarketQuote>> {
     const raw = await marketClient.cached('/ticker/24hr', 10000, signal);
-    if (!Array.isArray(raw)) throw new MarketError('Respuesta de mercado inválida', 'incoherent');
-    if (raw !== this.rawSnapshot) { this.accept(raw); this.rawSnapshot = raw; }
+    const rows = parseObjectArray(raw);
+    if (!rows) throw new MarketError('Respuesta de mercado inválida', 'incoherent');
+    if (raw !== this.rawSnapshot) {
+      const now = this.now();
+      this.accept(rows.flatMap(row => isMinimalQuote(row, now) ? [{
+        ...row, symbol: row.symbol, lastPrice: String(row.lastPrice), closeTime: Number(row.closeTime),
+      }] : []));
+      this.rawSnapshot = raw;
+    }
     return this.quotes;
   }
 

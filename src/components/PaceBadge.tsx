@@ -1,6 +1,5 @@
 import { paceScore } from '../utils/ranking';
 import type { Pace } from '../utils/pace';
-import { formatPercent } from '../utils/scanner';
 
 export function PaceBadge({ pace }: { pace?: Pace }) {
   const color = pace?.direction === 'up' ? 'text-emerald-300' : pace?.direction === 'down' ? 'text-rose-300' : 'text-slate-300';

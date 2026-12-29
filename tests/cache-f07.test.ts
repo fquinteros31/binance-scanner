@@ -16,8 +16,8 @@ test('F07 las respuestas klines con TTL cero no se retienen como JSON crudo pero
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 1);
   resolveFirst();
-  assert.equal((await first).length, 1);
-  assert.equal((await second).length, 1);
+  assert.equal((await first as unknown[]).length, 1);
+  assert.equal((await second as unknown[]).length, 1);
   assert.equal(calls, 1);
   assert.equal(service.cachedAt(path), undefined);
   assert.deepEqual(await service.cached(path, 0), [[4, 5, 6]]);
@@ -36,7 +36,7 @@ test('F07 varias ventanas de segundos con TTL cero no dejan JSON crudo retenido'
     const start = window * 30_000;
     const path = `/klines?symbol=AAAUSDT&interval=1s&startTime=${start}&endTime=${start + 59_999}&limit=1000`;
     paths.push(path);
-    const data = await service.cached(path, 0);
+    const data = await service.cached(path, 0) as unknown[];
     assert.equal(data.length, 1);
     assert.equal(service.cachedAt(path), undefined);
   }

@@ -208,7 +208,7 @@ test('a crash between size parts does not mistake a saved first part for a compl
 
 test('background output compacts seconds before file sizing and preserves original coverage counts',async t=>{
   mockMarket(t);const mock=marketClient.cached;
-  marketClient.cached=async(...args)=>{const result=await mock(...args);return args[0].startsWith('/klines?')?result.map((bar:any[])=>[bar[0],'100','100','100','100',...bar.slice(5)]):result;};
+  marketClient.cached=async(...args)=>{const result=await mock(...args);return args[0].startsWith('/klines?')&&Array.isArray(result)?result.map(bar=>Array.isArray(bar)?[bar[0],'100','100','100','100',...bar.slice(5)]:bar):result;};
   const root=await temporary(t),store=new HistoricalStore(root),selection={...config,symbols:['COINBUSDT']};
   await store.begin(selection,catalog,persistentReportPlan(selection,catalog,now),now);
   await runReportBatch(store.directory,4096);

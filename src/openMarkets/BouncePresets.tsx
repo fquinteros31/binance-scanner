@@ -3,7 +3,6 @@ import { validBounceTime, type BounceWindowConfig } from './bounceWindow';
 import { readPreference, writePreference } from '../services/preferences';
 
 type Preset = { id: string; name: string; window: BounceWindowConfig };
-const key = 'open_markets_bounce_presets';
 const field = 'rounded border border-slate-700 bg-slate-950 p-2';
 function parsePresets(value: unknown): Preset[] | undefined {
   if (!Array.isArray(value)) return undefined;

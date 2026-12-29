@@ -2,7 +2,7 @@ import { BinanceTicker, ProcessedCoin } from '../types';
 
 export const QUOTE_ASSETS = ['USDT', 'USDC', 'FDUSD', 'BTC', 'ETH', 'BNB', 'EUR', 'TRY'];
 
-export function isSpotPairAllowed(symbol: string, baseAsset?: string): boolean {
+export function isSpotPairAllowed(symbol: string, _baseAsset?: string): boolean {
   if (!symbol) return false;
   const upper = symbol.toUpperCase();
   

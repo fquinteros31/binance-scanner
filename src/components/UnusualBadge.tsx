@@ -10,7 +10,6 @@ export function UnusualBadge({ reading, showWindows = false, profile }: {
   const capabilities = unusualCapabilities(profile ?? reading?.profile ?? 'crypto');
   const windows = reading?.windows ?? [];
   const events = reading?.events ?? [];
-  const missing = capabilities.windows.filter(period => !windows.some(window => window.period === period));
   if (!windows.length && !showWindows) {
     const text = reading?.reason?.startsWith('Midiendo') ? 'Midiendo historial' : reading?.stale ? 'Última lectura · sin señal activa' : 'Sin datos suficientes';
     return <div className="text-xs text-slate-500 min-w-32" data-testid="unusual" data-active="false" title={reading?.reason}>{text}</div>;

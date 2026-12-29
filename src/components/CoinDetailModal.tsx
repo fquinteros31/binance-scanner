@@ -1,20 +1,6 @@
 import { bottomTimeframes } from '../types';
 import React, { useState, useEffect } from 'react';
-import {
-  X,
-  TrendingDown,
-  ArrowUpRight,
-  ExternalLink,
-  Calculator,
-  Sparkles,
-  Target,
-  BarChart2,
-  RefreshCw,
-  Zap,
-  Info,
-  DollarSign,
-  TrendingUp,
-} from 'lucide-react';
+import { ExternalLink, Calculator, Sparkles, Target, BarChart2, RefreshCw, Info, TrendingUp } from 'lucide-react';
 import { marketClient } from '../services/market';
 import { simulateSpot } from '../utils/simulation';
 import { EntryWatch } from './EntryWatch';
@@ -467,7 +453,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                   </div>
                 ) : (
                   <div data-testid="candle-chart" data-bars={klines.length} className="h-full flex items-end gap-1 pt-6 overflow-x-auto">
-                    {klines.map((k, i) => {
+                    {klines.map(k => {
                       const minK = Math.min(...klines.map((x) => x.low));
                       const maxK = Math.max(...klines.map((x) => x.high));
                       const range = maxK - minK || 1;

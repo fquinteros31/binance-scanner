@@ -24,7 +24,7 @@ export function validateOpeningEndTime(time:string,startTime='10:30'){
 function normalRange(config:HistoricalConfig,now:number,opening=false){if(config.periodDays==='4h'||config.periodDays==='16h')throw new Error('Período por horas no válido en rango diario');const end=config.periodDays==='custom'?config.end:opening&&now<chileToUtc(chileDate(now),'10:30')?addDays(chileDate(now),-1):chileDate(now),start=config.periodDays==='custom'?config.start:addDays(end,-config.periodDays+1);if(!start||!end||start>end)throw new Error('El rango de fechas no es válido');return {start,end};}
 function latestFriday(now:number){let date=chileDate(now);while(weekday(date)!==5)date=addDays(date,-1);return date;}
 const rollingPart=(type:HistoricalReportType,now:number,hours:4|16):Part=>{const rollingEnd=Math.floor(now/60000)*60000-60000,rollingStart=rollingEnd-(hours*60-1)*60000;return {type,start:chileDate(rollingStart),end:chileDate(rollingEnd),number:1,total:1,rollingStart,rollingEnd};};
-function reportSymbols(type:HistoricalReportType,symbols:readonly string[],config:HistoricalConfig){
+function reportSymbols(type:HistoricalReportType,symbols:readonly string[],config:HistoricalConfig):string[]{
   const values=[...symbols];
   if(type==='crypto'||type==='weekend'){
     if(config.includeBTC)values.push('BTCUSDT');
@@ -32,7 +32,7 @@ function reportSymbols(type:HistoricalReportType,symbols:readonly string[],confi
   }
   return [...new Set(values.map(s=>s.toUpperCase().replace(/[^A-Z0-9]/g,'')).filter(s=>/^[A-Z0-9]+USDT$/.test(s)))];
 }
-export function reportParts(config:HistoricalConfig,now:number,_legacySymbolDays?:number){
+export function reportParts(config:HistoricalConfig,now:number,_legacySymbolDays?:number):Part[]{
   if(config.dayFilters&&(typeof config.dayFilters!=='object'||Array.isArray(config.dayFilters)||Object.values(config.dayFilters).some(filter=>!['all','weekdays','weekends'].includes(filter))))throw new Error('Filtro de días no válido');
   if(config.types.includes('bstocks_summary')){
     const hours=[selectedSummaryBlockHours(config)];
@@ -87,8 +87,8 @@ export function reportParts(config:HistoricalConfig,now:number,_legacySymbolDays
   if(config.dayFilters)for(const type of config.types){const group=filtered.filter(part=>part.type===type);group.forEach((part,index)=>{part.number=index+1;part.total=group.length;});}
   return filtered;
 }
-export const selectedDates=(part:Part)=>datesBetween(part.start,part.end).filter(date=>matchesReportDay(date,part.dayFilter??defaultDayFilter(part.type)));
-export function requestedAssets(type:HistoricalReportType,config:HistoricalConfig,catalog:Catalog){
+export const selectedDates=(part:Part):string[]=>datesBetween(part.start,part.end).filter(date=>matchesReportDay(date,part.dayFilter??defaultDayFilter(part.type)));
+export function requestedAssets(type:HistoricalReportType,config:HistoricalConfig,catalog:Catalog):string[]{
   const chosen=config.allAssets?(type==='crypto'?cryptoProxySymbols:catalog.assets.map(a=>a.symbol)):config.symbols;
   return reportSymbols(type,chosen,config);
 }
@@ -116,7 +116,7 @@ export function bstocksReportWindows(date:string,ranges:HistoricalTimeRange[]=[{
 export function uncoveredRanges(start:number,end:number,size:number,covered:Array<{start:number;end:number}>){const gaps:{start:number;end:number}[]=[];let cursor=start;for(const segment of [...covered].sort((a,b)=>a.start-b.start)){if(segment.end<cursor||segment.start>end)continue;if(segment.start>cursor)gaps.push({start:cursor,end:Math.min(end,segment.start-size)});cursor=Math.max(cursor,segment.end+size);if(cursor>end)break;}if(cursor<=end)gaps.push({start:cursor,end});return gaps.filter(g=>g.start<=g.end);}
 export type Resolution=keyof typeof candleSizes;
 export function uniqueExpectedRanges(resolution:Resolution,input:Array<{start:number;end:number}>){const size=candleSizes[resolution],ranges=[...input].sort((a,b)=>a.start-b.start);let total=0,start:number|undefined,end:number|undefined;for(const range of ranges){if(start===undefined||end===undefined){start=range.start;end=range.end;}else if(range.start<=end+size)end=Math.max(end,range.end);else{total+=Math.floor((end-start)/size)+1;start=range.start;end=range.end;}}return start===undefined||end===undefined?0:total+Math.floor((end-start)/size)+1;}
-export function historicalFileInfo(part:Part,now:number,label=reportPartLabel(Number(part.number))){const name=`${part.symbol?`${part.symbol}_`:''}reporte_${partSlug(part)}_${compactDate(part.start)}_${compactDate(part.end)}_${compactChileHour(now)}_parte_${label}.md`;return {name,title:`${part.symbol?`${part.symbol} · `:''}${partTitle(part)} — Parte ${label}`,start:part.start,end:part.end,generatedAt:now};}
+export function historicalFileInfo(part:Part,now:number,label=reportPartLabel(Number(part.number))):Omit<GeneratedHistoricalFile,'content'>{const name=`${part.symbol?`${part.symbol}_`:''}reporte_${partSlug(part)}_${compactDate(part.start)}_${compactDate(part.end)}_${compactChileHour(now)}_parte_${label}.md`;return {name,title:`${part.symbol?`${part.symbol} · `:''}${partTitle(part)} — Parte ${label}`,start:part.start,end:part.end,generatedAt:now};}
 export type PersistentReportJob={id:string;part:Part;assets:string[];file:Omit<GeneratedHistoricalFile,'content'>};
 export function persistentReportPlan(config:HistoricalConfig,catalog:Catalog,now:number):PersistentReportJob[]{
   if(!config.types.length)throw new Error('Selecciona al menos un tipo de reporte');

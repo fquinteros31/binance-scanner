@@ -12,7 +12,6 @@ test('E04: cabecera compacta, resumen de monitores plegado y evento persistente'
   await page.goto('/');
   await openModule(page, 'Caídas');
   const header = page.locator('header');
-  const overview = page.getByTestId('market-overview');
   const summary = page.getByTestId('monitor-summary');
   const toggle = summary.getByRole('button', { name: /^Monitores/ });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');

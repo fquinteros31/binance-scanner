@@ -1,6 +1,7 @@
 import { closedMinutePace } from '../utils/pace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { marketClient } from '../services/market';
+import { parseExchangeInfo, parseObjectArray } from '../services/marketQuote';
 import { MarketError, isCancellation, isIncoherentError, isRateLimitError, isRecoverableError, pauseMessage, resumeDelay } from '../services/marketError';
 import { fetchCatalog, initialCatalog } from './catalog';
 import type { StockRow } from './analysis';
@@ -45,9 +46,10 @@ export function useBStocks(active: boolean, watchSymbols?: string[]) {
       let delay = 30_000, cancelled = false;
       try {
         const info = await marketClient.cached('/exchangeInfo', 900_000, controller.signal);
-        if (!Array.isArray(info.symbols)) throw new MarketError('No se pudo verificar Spot', 'incoherent');
-        const verified = new Map<string, any>(info.symbols.map((s: any) => [s.symbol, s]));
-        const candidates = assets.filter(a => { const s = verified.get(a.symbol); const trading = s?.status === 'TRADING' && s?.quoteAsset === 'USDT' && s?.isSpotTradingAllowed === true; update(a.symbol, { trading, tickSize: +(s?.filters?.find((f: any) => f.filterType === 'PRICE_FILTER')?.tickSize ?? 0) || undefined }); return trading; });
+        const entries = parseExchangeInfo(info);
+        if (!entries) throw new MarketError('No se pudo verificar Spot', 'incoherent');
+        const verified = new Map(entries.map(s => [s.symbol, s]));
+        const candidates = assets.filter(a => { const s = verified.get(a.symbol); const trading = s?.status === 'TRADING' && s?.quoteAsset === 'USDT' && s?.isSpotTradingAllowed === true; const tickSize = Number(s?.filters.find(f => f.filterType === 'PRICE_FILTER')?.tickSize ?? 0); update(a.symbol, { trading, tickSize: Number.isFinite(tickSize) && tickSize > 0 ? tickSize : undefined }); return trading; });
         let cursor = 0, done = 0, stopped = false;
         setProgress({ done, total: candidates.length });
         await Promise.all(Array.from({ length: 2 }, async () => {
@@ -123,12 +125,17 @@ export function useBStocks(active: boolean, watchSymbols?: string[]) {
       let delay = 10_000, cancelled = false;
       try {
         const raw = await marketClient.cached('/ticker/bookTicker', 0, controller.signal);
-        if (!Array.isArray(raw)) throw new MarketError('Spread no disponible', 'incoherent');
+        const rows = parseObjectArray(raw);
+        if (!rows) throw new MarketError('Spread no disponible', 'incoherent');
         const allowed = new Set(assets.map(a => a.symbol));
         const at = Date.now();
         if (!controller.signal.aborted) setData(old => {
           const next = { ...old };
-          for (const b of raw) if (allowed.has(b.symbol) && [b.bidPrice, b.askPrice, b.bidQty, b.askQty].every(v => v != null && Number.isFinite(+v)) && +b.bidPrice > 0 && +b.askPrice >= +b.bidPrice && +b.bidQty > 0 && +b.askQty > 0) next[b.symbol] = { ...next[b.symbol], book: { bid: +b.bidPrice, ask: +b.askPrice, bidQty: +b.bidQty, askQty: +b.askQty, at } };
+          for (const b of rows) {
+            const symbol = typeof b.symbol === 'string' ? b.symbol : '';
+            const bid = Number(b.bidPrice), ask = Number(b.askPrice), bidQty = Number(b.bidQty), askQty = Number(b.askQty);
+            if (allowed.has(symbol) && [bid, ask, bidQty, askQty].every(Number.isFinite) && bid > 0 && ask >= bid && bidQty > 0 && askQty > 0) next[symbol] = { ...next[symbol], book: { bid, ask, bidQty, askQty, at } };
+          }
           return next;
         });
       } catch (e) {

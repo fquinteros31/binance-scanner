@@ -1,15 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Bell,
-  Volume2,
-  VolumeX,
-  Radio,
-  Sliders,
-  History,
-  Sparkles,
-  ExternalLink,
-  ShieldCheck,
-} from 'lucide-react';
+import { Volume2, VolumeX, Sliders, History, Sparkles, ShieldCheck } from 'lucide-react';
 import { SoundConfig, NotificationConfig, AlertTrigger, ScannerModule } from '../types';
 import { playAlertSound } from '../utils/audio';
 import { sendPushNotification } from '../utils/notifications';
@@ -42,12 +32,10 @@ export const Header: React.FC<HeaderProps> = ({
   soundConfig,
   setSoundConfig,
   notificationConfig,
-  setNotificationConfig,
   alertsHistory,
   onOpenSettings,
   onOpenHistory,
   onOpenOrderHelper,
-  lastUpdateTime,
 }) => {
   const [isTestingSound, setIsTestingSound] = useState(false);
 

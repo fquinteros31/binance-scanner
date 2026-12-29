@@ -72,7 +72,7 @@ export interface ProcessedCoin {
   earlySetup?: import('./utils/earlySetup').EarlySetup;
   recovery?: import('./utils/sustainedRecovery').RecoveryReading;
   lastUnusualDrop?: import('./utils/lastUnusualDrop').LastDrop;
-  customRange?: import('./utils/customRange').RangeReading;
+  customRange?: import('./utils/customRangeTypes').RangeReading;
   bookSpread?: number;
   bookUpdatedAt?: number;
   priceRanges?: import('./utils/priceRange').PriceRanges;

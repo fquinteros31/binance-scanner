@@ -1,18 +1,6 @@
 import React, { useState } from 'react';
 import { Dialog } from './ui/Dialog';
-import {
-  X,
-  Bell,
-  Volume2,
-  VolumeX,
-  Sparkles,
-  Smartphone,
-  CheckCircle,
-  Sliders,
-  Radio,
-  Vibrate,
-  Shield,
-} from 'lucide-react';
+import { Bell, Volume2, Sparkles, Smartphone } from 'lucide-react';
 import { SoundConfig, NotificationConfig, SoundTone, ScannerModule } from '../types';
 import { ALARM_PROPERTY, alarmEnabled } from '../utils/alarmSettings';
 import { unusualCapabilities } from '../utils/unusual';
@@ -35,7 +23,6 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
   soundConfig,
   setSoundConfig,
   coordinationAvailable = true,
-  notificationConfig,
   setNotificationConfig,
 }) => {
   const [permissionStatus, setPermissionStatus] = useState<string>(

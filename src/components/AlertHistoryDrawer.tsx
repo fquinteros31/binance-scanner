@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, History, ExternalLink, TrendingDown, ArrowUpRight, Clock } from 'lucide-react';
+import { History, ExternalLink, TrendingDown, ArrowUpRight, Clock } from 'lucide-react';
 import type { AlertTrigger, ProcessedCoin } from '../types';
 import { formatPrice, getBinanceTradeUrl } from '../utils/binance';
 import { alertModuleLabel, alertReasonOptions, deliveryStatusLabel, filterAlertHistory, suppressedByLabel } from '../utils/alertHistory';

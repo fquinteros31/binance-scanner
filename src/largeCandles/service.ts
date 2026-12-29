@@ -1,5 +1,6 @@
 import { knownBStockSymbols } from '../utils/scannerUniverse';
 import { marketClient } from '../services/market';
+import { parseObjectArray } from '../services/marketQuote';
 import { parseCandles,type Candle } from '../utils/analysis';
 import { fetchCatalog } from '../bstocks/catalog';
 import { largeEvent,largeTimeframes,summarizeLargeCandles,type LargeSettings,type LargeSummary } from './analysis';
@@ -140,9 +141,9 @@ export async function largeSymbols(query:Pick<LargeQuery,'scope'|'symbols'|'minV
     if(missing.length)throw new Error(`No disponibles en Binance Spot: ${missing.join(', ')}`);
     symbols=chosen.filter(symbol=>!stocks.has(symbol));
   }else if(query.minVolumeUSDT>0){
-    const tickers=await marketClient.cached('/ticker/24hr',10000,signal);
-    if(!Array.isArray(tickers))throw new Error('No se pudo verificar el volumen del mercado');
-    const volumes=new Map<string,number>(tickers.map(item=>[item.symbol,Number(item.quoteVolume)]));
+    const tickers=parseObjectArray(await marketClient.cached('/ticker/24hr',10000,signal));
+    if(!tickers)throw new Error('No se pudo verificar el volumen del mercado');
+    const volumes=new Map<string,number>(tickers.flatMap(item=>typeof item.symbol==='string'?[[item.symbol,Number(item.quoteVolume)||0] as const]:[]));
     symbols=symbols.filter(symbol=>(volumes.get(symbol)??0)>=query.minVolumeUSDT).sort((a,b)=>(volumes.get(b)??0)-(volumes.get(a)??0));
   }
   if(!symbols.length)throw new Error('No hay pares que cumplan la selección de activos');

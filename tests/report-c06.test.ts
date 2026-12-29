@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request as httpRequest } from 'node:http';
-import { once } from 'node:events';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -95,7 +94,7 @@ test('C06: interrumpir una descarga ZIP libera readers y permite iniciar otro lo
   const { origin, port } = await serve(api, t);
   const ready = await fetch(`${origin}/api/historical-reports`);
   await ready.arrayBuffer();
-  await new Promise<void>((resolve, reject) => {
+  await new Promise<void>(resolve => {
     const req = httpRequest({ host: '127.0.0.1', port, path: `/api/historical-reports/zip?batch=${batch.id}`, method: 'GET', headers: { Host: `127.0.0.1:${port}` } }, response => {
       response.once('data', () => { response.destroy(); req.destroy(); resolve(); });
       response.on('error', () => {});

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import type { AlertReason, AlertTrigger, BottomTimeframe, ProcessedCoin, ScannerModule, SoundConfig } from '../types';
+import type { AlertReason, BottomTimeframe, ProcessedCoin, ScannerModule, SoundConfig } from '../types';
 import type { AlertHistoryInput } from '../utils/alertHistory';
 import { entryPlan } from '../utils/entry';
 import { ConfirmationAlerts } from '../utils/confirmationAlerts';
@@ -7,7 +7,7 @@ import { MovementAlerts } from '../utils/movementAlerts';
 import { UnusualAlerts } from '../utils/unusualAlerts';
 import { unusualForMode, type UnusualAlertMode } from '../utils/unusualMode';
 import type { DeliverAlert } from './alertEmitter';
-import { scannerModuleLabels, type BottomConfig } from './useScannerPreferences';
+import { scannerModuleLabels } from './useScannerPreferences';
 import type { Destination } from '../navigation';
 
 export type RowAlert = { at: number; reason: string; kind: 'confirmation' | 'unusual' | 'movement' | 'risk' };

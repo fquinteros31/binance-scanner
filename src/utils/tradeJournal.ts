@@ -54,7 +54,7 @@ export class TradeJournal {
         if(options.minimumMode==='stock'&&ep.low&&ep.low>0){
           ep.peak=Math.max(ep.peak??row.price,row.price);
           const recentMinutes=now-(row.minuteFetchedAt??0)<=120000
-            ?(row.minuteBars??[]).filter(b=>b.closeTime>ep.since&&b.closeTime<=now&&now-b.closeTime<=120000).sort((a,b)=>a.closeTime-b.closeTime):[];
+            ?(row.minuteBars??[]).filter(b=>b.closeTime>ep!.since&&b.closeTime<=now&&now-b.closeTime<=120000).sort((a,b)=>a.closeTime-b.closeTime):[];
           const last=recentMinutes.at(-1),previous=recentMinutes.at(-2);
           const greenTurn=!!(last&&previous&&last.time-previous.time===60000&&last.open<last.close&&previous.open<previous.close&&last.close>=ep.low*1.003);
           if(ep.peak>=ep.low*1.006||greenTurn)ep.armed=true;

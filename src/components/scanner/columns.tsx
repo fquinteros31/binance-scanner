@@ -172,7 +172,7 @@ function principalText(coin: ProcessedCoin, context: ScannerColumnContext) {
 }
 
 export function scannerColumns(context: ScannerColumnContext): ScannerColumn[] {
-  const { module, now, compact, metrics, timeframes, maxDistance, shownBottomTimeframes, lowColumns, rangePeriod } = context;
+  const { module, compact, metrics, timeframes, maxDistance, shownBottomTimeframes, lowColumns, rangePeriod } = context;
   const full = !compact;
   const columns: ScannerColumn[] = [];
   const add = (column: ScannerColumn) => columns.push(column);
@@ -284,9 +284,8 @@ export function scannerColumns(context: ScannerColumnContext): ScannerColumn[] {
     });
     for (const tf of shownBottomTimeframes) add({
       id: `bottom:${tf}`, label: `Mínimo ${bottomTimeframeLabel(tf)} / distancia (%)`, sortField: `dist${tf}Percent`, visible: full, align: 'right', order: dynamicOrder++,
-      render: (coin, ctx) => {
+      render: coin => {
         const window = coin.history?.windows[tf];
-        const matches = matchingLows(coin.history, timeframes, maxDistance);
         return window?.complete
           ? <><div className="font-mono">{formatPrice(window.low)}</div><div className="mt-1 font-mono text-sky-300">{formatPercent(window.distance)}</div><div className="text-xs text-slate-500">{window.broken ? 'Nuevo mínimo observado' : new Date(window.time).toLocaleDateString('es-CL', { timeZone: 'UTC' })}</div></>
           : <span className="text-slate-500">Historial insuficiente{window ? ` (${window.days} días)` : ''}</span>;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Candle } from '../src/utils/analysis';
-import { averageCustomDays, averageExtremeMinute, customQuerySummary, customWindows, filterCustomDays, shouldShowCustomRow, type CustomDay, type CustomDateConfig } from '../src/openMarkets/customDate';
+import { averageCustomDays, customQuerySummary, customWindows, filterCustomDays, shouldShowCustomRow, type CustomDay, type CustomDateConfig } from '../src/openMarkets/customDate';
 import { DEFAULT_SECONDS_CHUNK_MS, fetchSecondBars } from '../src/openMarkets/customDateFetch';
 import { evaluateNextWindow } from '../src/openMarkets/customForecast';
 import { chileDate, chileOffset, chileTime, chileToUtc, chileWallInstants } from '../src/historical/time';

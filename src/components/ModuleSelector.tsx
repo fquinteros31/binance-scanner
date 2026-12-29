@@ -17,7 +17,7 @@ type Item = { key: string; title: string; subtitle: string; destination: Destina
 
 export function ModuleSelector({ destination, lastScannerModule, onNavigate, count, alarms, onToggleAlarm }: Props) {
   const capabilities = getScreenCapabilities(destination, lastScannerModule);
-  const { activeModule, scannerActive, watchActive, bstocksActive, reportsPageActive, marketsActive, largeCandlesActive } = capabilities;
+  const { activeModule, scannerActive } = capabilities;
   const activeKey = destination.kind === 'scanner' ? destination.module : destination.kind;
   const [openMenu, setOpenMenu] = useState(false);
   const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches);

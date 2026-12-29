@@ -11,10 +11,11 @@ import { rollingLows, type LowBars } from '../utils/rollingLows';
 import { appendLow, recentLow } from '../utils/recentLow';
 import type { Candle } from '../utils/analysis';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { BinanceTicker, ProcessedCoin, ScannerModule } from '../types';
+import type { ScannerModule } from '../types';
 import { calculateAbnormalThresholds, processBinanceTicker } from '../utils/binance';
 import { percentChange, sampledBase, type LowHistory, type Signal } from '../utils/analysis';
 import { marketClient } from '../services/market';
+import { parseObjectArray } from '../services/marketQuote';
 import { readUnusual, type UnusualBaseline } from '../utils/unusual';
 import { appendMomentum, measureMomentum, type Momentum } from '../utils/momentum';
 import { appendPrice, measurePace, type PriceSample, type Pace } from '../utils/pace';
@@ -43,8 +44,8 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
     const run=async()=>{
       let delay=10_000,cancelled=false;
       try{
-        const raw=await marketClient.cached('/ticker/bookTicker',10000,controller.signal),at=Date.now();
-        if(Array.isArray(raw)&&!controller.signal.aborted)setBooks(new Map(raw.filter(b=>Number.isFinite(+b.bidPrice)&&Number.isFinite(+b.askPrice)&&+b.bidPrice>0&&+b.askPrice>=+b.bidPrice).map(b=>[b.symbol,{spread:(+b.askPrice/+b.bidPrice-1)*100,at}])));
+        const raw=parseObjectArray(await marketClient.cached('/ticker/bookTicker',10000,controller.signal)),at=Date.now();
+        if(raw&&!controller.signal.aborted)setBooks(new Map(raw.flatMap(b=>{const symbol=typeof b.symbol==='string'?b.symbol:'',bid=Number(b.bidPrice),ask=Number(b.askPrice);return symbol&&Number.isFinite(bid)&&Number.isFinite(ask)&&bid>0&&ask>=bid?[[symbol,{spread:(ask/bid-1)*100,at}] as const]:[];})));
       }catch(error){
         if(controller.signal.aborted||isCancellation(error)){cancelled=true;return;}
         if(isRateLimitError(error))delay=resumeDelay(error,Date.now(),10_000);
