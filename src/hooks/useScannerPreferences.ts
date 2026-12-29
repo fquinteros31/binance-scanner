@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useLowColumns } from '../components/LowColumns';
-import { usePersistedPreference } from '../services/usePersistedPreference';
+import { usePersistedPreference, useSyncedPreference } from '../services/usePersistedPreference';
 import { asRecord, pickBoolean, pickEnumArray, pickNumber, pickString, readPreference } from '../services/preferences';
 import { rangeHours, type RangePeriod } from '../utils/priceRange';
 import { riseBaseVolumes } from '../components/RiseBasesPanel';
@@ -111,15 +111,20 @@ function legacyRapidDropThreshold(value: unknown) {
   return { crypto: { thresholdPct: threshold } };
 }
 
+const parseWatchSymbols = (value: unknown) => Array.isArray(value) ? [...new Set(value.filter((s): s is string => typeof s === 'string' && /^[A-Z0-9]+USDT$/.test(s)))] : undefined;
+const parsePins = (value: unknown) => Array.isArray(value) ? sharedPins(value) : undefined;
+
 // Único propietario de las preferencias del escáner y de los monitores rápidos; App solo consume estado y setters.
 export function useScannerPreferences() {
-  const [watchSymbols, setWatchSymbols] = useState<string[]>(() => readPreference('scanner_watch_symbols', value => Array.isArray(value) ? [...new Set(value.filter((s): s is string => typeof s === 'string' && /^[A-Z0-9]+USDT$/.test(s)))] : undefined, ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']));
+  const [watchSymbols, setWatchSymbols] = useState<string[]>(() => readPreference('scanner_watch_symbols', parseWatchSymbols, ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']));
   usePersistedPreference('scanner_watch_symbols', watchSymbols);
+  useSyncedPreference('scanner_watch_symbols', parseWatchSymbols, setWatchSymbols);
   const [filter, setFilter] = useState<FilterConfig>(() => readPreference('binance_scanner_filters', parseFilterPreference, defaults));
   const [pump, setPump] = useState(() => readPreference('binance_scanner_pumps_v2', parsePumpPreference, { threshold: 5, metrics: ['15mChange', '1hChange', '24hChange'] as DropMetric[], sortBy: 'tableEnteredAt', sortOrder: 'asc' as 'asc' | 'desc' }));
   const [bottom, setBottom] = useState<BottomConfig>(() => readPreference('binance_scanner_bottoms_v2', parseBottomPreference, bottomDefaults));
   const [opportunity, setOpportunity] = useState<OpportunityConfig>(() => readPreference('binance_scanner_opportunities', parseOpportunityPreference, opportunityDefaults));
   const [sound, setSound] = useState<SoundConfig>(() => readPreference('binance_scanner_sound', parseSoundPreference, soundDefaults));
+  useSyncedPreference('binance_scanner_sound', parseSoundPreference, setSound);
   const [notifications, setNotifications] = useState<NotificationConfig>(() => readPreference('binance_scanner_notifications', parseNotificationPreference, notificationDefaults));
   const [columns, setColumns] = useState<ColumnSettings>(() => { const columnDefaults = { periods: { dips: filter.selectedMetrics, pumps: pump.metrics, bottoms: [], opportunities: opportunity.metrics, pace: ['5mChange', '15mChange', '1hChange'] as DropMetric[] }, bottoms: bottom.timeframes }; return readPreference('binance_scanner_columns', value => columnSettings(value, columnDefaults), columnSettings(undefined, columnDefaults)); });
   usePersistedPreference('binance_scanner_columns', columns);
@@ -129,7 +134,8 @@ export function useScannerPreferences() {
     return Object.fromEntries(scannerModules.map(module => [module, saved[module] === 'cards' || saved[module] === 'table' ? saved[module] : (small ? 'cards' : 'table')])) as Record<ScannerModule, 'table' | 'cards'>;
   }, Object.fromEntries(scannerModules.map(module => [module, typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches ? 'cards' : 'table'])) as Record<ScannerModule, 'table' | 'cards'>));
   usePersistedPreference('binance_scanner_view', viewByModule);
-  const [pins, setPins] = useState<string[]>(() => readPreference('binance_scanner_pins', value => Array.isArray(value) ? sharedPins(value) : undefined, []));
+  const [pins, setPins] = useState<string[]>(() => readPreference('binance_scanner_pins', parsePins, []));
+  useSyncedPreference('binance_scanner_pins', parsePins, setPins);
   const [unusualModes, setUnusualModes] = useState<Record<ScannerModule, UnusualAlertMode>>(() => {
     const legacy = readPreference('binance_scanner_unusual_alerts', parseEnabledPreference, true);
     const saved = readPreference('binance_scanner_unusual_modes', parseUnusualModesPreference, {});

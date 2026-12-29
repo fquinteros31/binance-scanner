@@ -27,7 +27,7 @@ import { MarketSessionBar } from './MarketSessionBar';
 import { MarketSessionStatus } from './MarketSessionStatus';
 import { MarketSection } from './MarketSection';
 import { asRecord, pickBoolean, pickNumber, readPreference } from '../services/preferences';
-import { usePersistedPreference } from '../services/usePersistedPreference';
+import { usePersistedPreference, useSyncedPreference } from '../services/usePersistedPreference';
 import { marketSessionDefinition, marketTabNames, type MarketViewTab } from './marketSession';
 import { OPENING_START,OPENING_LAST_MINUTE } from './useOpenMarketData';
 import { defaultBounceWindow,nextBounceBoundary,normalizeBounceWindow,validBounceTime,type BounceWindowConfig } from './bounceWindow';
@@ -119,8 +119,10 @@ export function OpenMarketsDashboard({active,pins,togglePin,onDeliverAlert}:{act
   const asiaOverlap=live&&tab==='asia'&&clock<=sessionEnd('asia',sessionStart('asia',clock));
 
   usePersistedPreference('open_markets_asia',asia);
+  useSyncedPreference('open_markets_asia',symbolList,setAsia);
   usePersistedPreference('open_markets_clean_impulse_configs',openingConfigs);
   usePersistedPreference('open_markets_1020_favorites',favorites);
+  useSyncedPreference('open_markets_1020_favorites',symbolList,setFavorites);
   usePersistedPreference('open_markets_sound_on',soundOn);
   usePersistedPreference('open_markets_volume',volume);
   usePersistedPreference('open_markets_asia_movement',asiaMovement);

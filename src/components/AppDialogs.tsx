@@ -17,6 +17,7 @@ export type AppDialogsProps = {
   onCloseSettings: () => void;
   sound: SoundConfig;
   setSound: Dispatch<SetStateAction<SoundConfig>>;
+  coordinationAvailable: boolean;
   notifications: NotificationConfig;
   setNotifications: Dispatch<SetStateAction<NotificationConfig>>;
   historyOpen: boolean;
@@ -33,13 +34,13 @@ export type AppDialogsProps = {
 
 export function AppDialogs({
   activeModule, timeframes, selectedCoin, selectedWhy, onSimulate, onCloseDetail,
-  settingsOpen, onCloseSettings, sound, setSound, notifications, setNotifications,
+  settingsOpen, onCloseSettings, sound, setSound, coordinationAvailable, notifications, setNotifications,
   historyOpen, onCloseHistory, alerts, currentCoins, onClearHistory, onSelectCoin,
   plannerOpen, onClosePlanner, simulatorSnapshot, simulatorLiveQuote,
 }: AppDialogsProps) {
   return <>
     <CoinDetailModal module={activeModule} timeframes={timeframes} coin={selectedCoin} explanation={selectedWhy} onSimulate={onSimulate} onClose={onCloseDetail} />
-    <AlertSettingsModal isOpen={settingsOpen} onClose={onCloseSettings} soundConfig={sound} setSoundConfig={setSound} notificationConfig={notifications} setNotificationConfig={setNotifications} />
+    <AlertSettingsModal isOpen={settingsOpen} onClose={onCloseSettings} soundConfig={sound} setSoundConfig={setSound} coordinationAvailable={coordinationAvailable} notificationConfig={notifications} setNotificationConfig={setNotifications} />
     <AlertHistoryDrawer isOpen={historyOpen} onClose={onCloseHistory} alerts={alerts} currentCoins={currentCoins} onClearHistory={onClearHistory} onSelectCoin={onSelectCoin} />
     <OrderSimulatorModal isOpen={plannerOpen} onClose={onClosePlanner} snapshot={simulatorSnapshot} currentQuote={simulatorLiveQuote} />
   </>;

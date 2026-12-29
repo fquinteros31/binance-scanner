@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { afterEach, beforeEach } from 'node:test';
 import {
-  asRecord, parseLegacyRaw, pickBoolean, pickEnumArray, pickNumber, pickString,
+  acceptExternalPreference, asRecord, parseLegacyRaw, pickBoolean, pickEnumArray, pickNumber, pickString,
   preferenceReadClean, preferenceWriteCount, readPreference, readPreferenceRaw, resetPreferencesStatusForTests,
   STORAGE_SESSION_MESSAGE, storageUnavailable, writePreference, writePreferenceRaw,
 } from '../src/services/preferences';
@@ -103,6 +103,18 @@ test('H01 conserva acentos, recarga desde almacenamiento y una clave dañada no 
   assert.deepEqual(readPreference('acentos', parsed => asRecord(parsed) ? { query: String(asRecord(parsed)!.query), note: String(asRecord(parsed)!.note) } : undefined, { query: '', note: '' }), { query: '', note: '' });
   assert.equal(env.data.get('sibling'), JSON.stringify({ text: 'señal previa' }));
   assert.equal(env.data.get('acentos'), '{roto');
+});
+
+test('H02 acepta un cambio externo en memoria sin reescribirlo y luego lee el valor de la otra pestaña', () => {
+  const env = installStorage({ pins: '["AAAUSDT"]' });
+  assert.deepEqual(readPreference('pins', sharedPins, []), ['AAAUSDT']);
+  const external = JSON.stringify(['BBBUSDT', 'AAAUSDT']);
+  env.data.set('pins', external);
+  acceptExternalPreference('pins', external);
+  assert.deepEqual(readPreference('pins', sharedPins, []), ['BBBUSDT', 'AAAUSDT']);
+  const writes = env.calls.set;
+  assert.equal(writePreference('pins', ['BBBUSDT', 'AAAUSDT']), true);
+  assert.equal(env.calls.set, writes);
 });
 
 test('H01 evita escrituras repetidas, conserva memoria si falla la cuota y detecta acceso denegado', () => {

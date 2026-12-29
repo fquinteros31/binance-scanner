@@ -24,6 +24,7 @@ interface AlertSettingsModalProps {
   onClose: () => void;
   soundConfig: SoundConfig;
   setSoundConfig: React.Dispatch<React.SetStateAction<SoundConfig>>;
+  coordinationAvailable?: boolean;
   notificationConfig: NotificationConfig;
   setNotificationConfig: React.Dispatch<React.SetStateAction<NotificationConfig>>;
 }
@@ -33,6 +34,7 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
   onClose,
   soundConfig,
   setSoundConfig,
+  coordinationAvailable = true,
   notificationConfig,
   setNotificationConfig,
 }) => {
@@ -193,6 +195,12 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
                 </p>
               </div>
             </div>
+          </div>
+
+          <div data-testid="multi-tab-policy" className="bg-slate-900/80 rounded-2xl border border-slate-800 p-4 text-xs text-slate-300 space-y-1.5">
+            <h4 className="text-sm font-bold text-white">Varias pestañas</h4>
+            <p>El audio de cada episodio se entrega una sola vez por navegador; cada pestaña conserva su historial y sus avisos visuales. Las conexiones de datos siguen siendo independientes en cada pestaña.</p>
+            {!coordinationAvailable && <p role="status" className="text-amber-300">La coordinación local no está disponible: dos pestañas pueden avisar del mismo episodio.</p>}
           </div>
 
           {/* SECTION 2: MOBILE & BROWSER PUSH NOTIFICATIONS */}

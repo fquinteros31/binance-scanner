@@ -77,6 +77,12 @@ export function writePreference<T>(key: string, value: T): boolean {
   catch { markUnavailable(); return false; }
 }
 
+// Un cambio recibido de otra pestaña ya está en localStorage: actualiza la memoria local sin reescribir.
+export function acceptExternalPreference(key: string, raw: string): void {
+  memory.set(key, raw);
+  readStatuses.set(key, 'valid');
+}
+
 export function readPreferenceRaw(key: string): string | null {
   const current = readRawDetailed(key);
   if (current.failed) { readStatuses.set(key, 'error'); return null; }

@@ -80,6 +80,7 @@ export function suppressedByLabel(code: string): string {
     case 'permissionDenied': return 'Sin permiso';
     case 'kindDisabled': return 'Tipo de aviso desactivado';
     case 'moduleAlarmOff': return 'Alarma del módulo desactivada';
+    case 'otherTab': return 'Entregado en otra pestaña';
     case 'legacy': return 'Historial anterior';
     default: return code;
   }
@@ -178,6 +179,19 @@ export function appendAlertHistory(existing: readonly AlertTrigger[], incoming: 
   if (!added.length) return { history: [...existing], added };
   const keptAdded = added.slice(0, limit);
   return { history: [...keptAdded, ...existing].slice(0, limit), added: keptAdded };
+}
+
+// Fusión entre pestañas: conserva lo local y lo remoto sin duplicar por ID estable ni por clave de episodio/instante.
+export function mergeAlertHistory(local: readonly AlertTrigger[], remote: readonly AlertTrigger[], limit = ALERT_HISTORY_LIMIT) {
+  const ordered = [...local, ...remote].sort((a, b) => b.observedAt - a.observedAt || b.timestamp - a.timestamp);
+  const ids = new Set<string>(), keys = new Set<string>(), history: AlertTrigger[] = [];
+  for (const item of ordered) {
+    const key = alertDedupeKey(item);
+    if (ids.has(item.id) || keys.has(key)) continue;
+    ids.add(item.id); keys.add(key); history.push(item);
+    if (history.length >= limit) break;
+  }
+  return history;
 }
 
 function normalizeReasons(value: unknown): AlertReason[] | undefined {

@@ -19,7 +19,8 @@ import { mergeWatchList, partitionWatchSymbols } from './utils/watchLists';
 import { matchesMomentum, type MomentumFilter } from './utils/momentum';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { AlertReason, AlertSource, AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig, SoundTone } from './types';
-import { appendAlertHistory, buildAlertTrigger, deliveryDetailsFromPolicy, parseAlertHistory, type AlertHistoryInput } from './utils/alertHistory';
+import { appendAlertHistory, buildAlertTrigger, deliveryDetailsFromPolicy, mergeAlertHistory, parseAlertHistory, type AlertHistoryInput } from './utils/alertHistory';
+import { alertCoordinationAvailable, alertDeliveryId, alertHistoryId, claimAudioDelivery } from './utils/alertCoordination';
 import { deliveryFor, type AlertDelivery, type AlertEvent } from './utils/alertPolicy';
 import { FRESHNESS_MS, isQuoteFresh } from './utils/freshness';
 import { ALARM_PROPERTY, alarmEnabled, migrateSavedAlarm } from './utils/alarmSettings';
@@ -62,7 +63,7 @@ import type { LowBreakEvent } from './utils/lowBreak';
 import { getScreenCapabilities, initialScreen, initialScannerModule, type Destination } from './navigation';
 import { Button } from './components/ui/Button';
 import { AsyncState } from './components/ui/AsyncState';
-import { asRecord, pickBoolean, pickEnumArray, pickNumber, pickString, readPreference, subscribePreferences, storageUnavailable, writePreference, STORAGE_SESSION_MESSAGE } from './services/preferences';
+import { acceptExternalPreference, asRecord, pickBoolean, pickEnumArray, pickNumber, pickString, readPreference, subscribePreferences, storageUnavailable, writePreference, STORAGE_SESSION_MESSAGE } from './services/preferences';
 import { usePersistedPreference } from './services/usePersistedPreference';
 import { evaluateModuleCoin, normalizeSearchQuery, selectModuleCoins, type ModuleSelectorConfig, type SelectionExplanation as SelectionExplanationData } from './utils/moduleSelection';
 import { scannerModules, scannerModuleLabels, useScannerPreferences } from './hooks/useScannerPreferences';
@@ -84,6 +85,7 @@ function LoadingView({ label }: { label: string }) { return <div role="status" c
 export default function App() {
   const [targetNotice, setTargetNotice] = useState<{ text: string; at: number } | null>(null);
   const storageDisabled = useSyncExternalStore(subscribePreferences, storageUnavailable, storageUnavailable);
+  const [coordinationAvailable, setCoordinationAvailable] = useState(() => alertCoordinationAvailable());
   const [monitorsOpen, setMonitorsOpen] = useState(false);
   const [lowBreakEvents, setLowBreakEvents] = useState<LowBreakEvent[]>([]);
   const [lowBreakEnabled, setLowBreakEnabled] = useState(true);
@@ -141,6 +143,22 @@ export default function App() {
   const togglePin = (symbol: string) => setPins(p => p.includes(symbol) ? p.filter(s => s !== symbol) : [...p, symbol]);
   useEffect(() => { setOnlyConfirmed(false); setOnlyPinned(false); setOnlyUnusual(false); setOnlyRedContext(false); setPaceFilter('all'); setDirectionFilter('all'); setStateFilter('all'); setDropFilter('all'); setMomentumFilter('all'); setPointerInside(false); setKeyboardInside(false); setTouchUntil(0); setNotice(null); }, [activeModule]);
   usePersistedPreference('binance_scanner_history', history);
+  useEffect(() => {
+    const key = 'binance_scanner_history';
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== key || event.newValue === null) return;
+      let raw: unknown;
+      try { raw = JSON.parse(event.newValue); } catch { return; }
+      const remote = parseAlertHistory(raw);
+      acceptExternalPreference(key, event.newValue);
+      const before = historyRef.current, merged = mergeAlertHistory(before, remote);
+      if (JSON.stringify(merged) === JSON.stringify(before)) return;
+      historyRef.current = merged; setHistory(merged);
+      if (!historyOpenRef.current) { const added = Math.max(0, merged.length - before.length); if (added) setHistoryUnread(count => count + added); }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   useEffect(() => { const id = setTimeout(() => setSearch(filter.searchQuery), 350); return () => clearTimeout(id); }, [filter.searchQuery]);
 
   const historyNeeds = useMemo(() => {
@@ -229,6 +247,11 @@ export default function App() {
         sound: currentSound, notifications: currentNotifications, notificationPermission: permission,
         familyAudioEnabled: request.familyAudioEnabled, soundAllowed: request.soundAllowed, soundCooldownMs: 10_000,
       }, now, lastSound.current);
+      if (delivery.audio || delivery.notification || delivery.vibration) {
+        const claim = claimAudioDelivery(alertDeliveryId(event, request), now);
+        if (!claim.coordinated) setCoordinationAvailable(false);
+        else if (claim.duplicate) delivery = { ...delivery, audio: false, notification: false, vibration: false, suppressedBy: [...delivery.suppressedBy, 'otherTab'] };
+      }
       if (delivery.audio) {
         if (request.replaceAudio) stopAlertSounds();
         playAlertSound(request.tone ?? currentSound.tone, request.volume ?? currentSound.volume);
@@ -239,7 +262,7 @@ export default function App() {
     if (request.history) {
       const summary = deliveryDetailsFromPolicy(delivery);
       const inputs = Array.isArray(request.history) ? request.history : [request.history];
-      appendHistory(inputs.map(input => buildAlertTrigger(input, summary, now)));
+      appendHistory(inputs.map(input => buildAlertTrigger({ ...input, id: alertHistoryId(event, input) }, summary, now)));
     }
     return delivery;
   }, [appendHistory]);
@@ -352,6 +375,7 @@ export default function App() {
   return <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
     <a href="#resultados" className="skip-link">Saltar a resultados</a>
     {storageDisabled && <p role="status" data-testid="storage-session-notice" className="mx-3 mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{STORAGE_SESSION_MESSAGE}</p>}
+    {!coordinationAvailable && <p role="status" data-testid="multi-tab-policy-notice" className="mx-3 mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">Coordinación local entre pestañas no disponible: dos pestañas pueden avisar del mismo episodio.</p>}
     <AppHeader feedLabel={market.feedStatus?.label ?? 'Actualización REST cada 10 s'} live={market.feedStatus?.kind === 'live'} marketsActive={marketsActive} pairs={market.coins.length} lastValidAt={market.feedStatus?.lastValidMessageAt ?? market.feedStatus?.lastRestAt ?? market.feedStatus?.connectedAt} now={market.now} pauseLabel={rateLimit.blocked ? pauseLabel : undefined} rateLimited={rateLimit.blocked} sound={sound} historyCount={history.length} onToggleMute={() => setSound(s => { const muteAll = !s.muteAll; if (muteAll) { stopAlertSounds(); try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(0); } catch { /* vibración opcional */ } } return { ...s, muteAll }; })} onOpenSettings={() => setSettingsOpen(true)} historyUnread={historyUnread} onOpenHistory={() => { setHistoryUnread(0); setHistoryOpen(true); }} onOpenPlanner={() => { setSimulatorSnapshot(null); setPlannerOpen(true); }} onPlayTest={() => playAlertSound(sound.tone, sound.volume)} />
     <main className="min-w-0 px-3 sm:px-6 lg:px-8 py-5 space-y-4">
       <MarketOverview />
@@ -412,7 +436,7 @@ export default function App() {
     {dialogsVisited && <ErrorBoundary resetKey={dialogsVisited} label="diálogos"><Suspense fallback={null}><AppDialogs
       activeModule={activeModule} timeframes={bottom.timeframes} selectedCoin={selectedCoin} selectedWhy={selectedWhy}
       onSimulate={snapshot => { setSimulatorSnapshot(snapshot); setPlannerOpen(true); }} onCloseDetail={() => setSelected(null)}
-      settingsOpen={settingsOpen} onCloseSettings={() => setSettingsOpen(false)} sound={sound} setSound={setSound}
+      settingsOpen={settingsOpen} onCloseSettings={() => setSettingsOpen(false)} sound={sound} setSound={setSound} coordinationAvailable={coordinationAvailable}
       notifications={notifications} setNotifications={setNotifications}
       historyOpen={historyOpen} onCloseHistory={() => setHistoryOpen(false)} alerts={history} currentCoins={market.coins}
       onClearHistory={() => { setHistory([]); setHistoryUnread(0); historyRef.current = []; }} onSelectCoin={c => setSelected(c.symbol)}
