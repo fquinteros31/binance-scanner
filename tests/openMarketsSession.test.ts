@@ -4,9 +4,10 @@ import type { Candle } from '../src/utils/analysis';
 import { compareSortValues,evaluateSessionMetrics } from '../src/openMarkets/sessionMetrics';
 import { advancePremarketAlerts,premarketStatus } from '../src/openMarkets/premarketAlerts';
 import type { PremarketReading } from '../src/openMarkets/premarket';
-import { sessionEnd,sessionStart } from '../src/openMarkets/useOpenMarketData';
+import { sessionEnd,sessionStart,marketOwnerKey,mergeCatalogSymbols,newCatalogSymbols } from '../src/openMarkets/useOpenMarketData';
 import { bounceWindowStart,bounceWindowEnd,nextBounceBoundary,normalizeBounceWindow } from '../src/openMarkets/bounceWindow';
-import { historicalSessionWindows } from '../src/openMarkets/historySessions';
+import { historicalSessionWindows,historicalSelectionExplanation } from '../src/openMarkets/historySessions';
+import { marketSessionPhase,sessionSpanLabel } from '../src/openMarkets/marketSession';
 import { averageCustomDays,averageExtremeMinute,filterCustomDays,customDates,customWindows,summarizeCustomDay,type CustomDateConfig,type CustomDay } from '../src/openMarkets/customDate';
 import { evaluateNextWindow,nextUsSessionDate,usRegularWindow } from '../src/openMarkets/customForecast';
 import { chileDate,chileTime,chileToUtc } from '../src/historical/time';
@@ -309,4 +310,42 @@ test('custom-date recovery filtering combines thresholds on the same day and inc
   assert.equal(filterCustomDays([days[2]],0,2.1)[0].quality,'FILTRADO');
   assert.equal(filterCustomDays([{...base,recoveryPct:NaN}],0,2)[0].quality,'FILTRADO');
   assert.equal(filterCustomDays([{...base,recoveryPct:(102/100-1)*100}],0,2)[0].quality,'OK');
+});
+
+test('G03 overnight rebound keeps 04:59 as last minute and explains future or nonexistent dates',()=>{
+  const config={startTime:'22:30',endTime:'05:00',live:false};
+  const start=chileToUtc('2026-10-19','22:30');
+  const end=bounceWindowEnd(start,config);
+  assert.equal(chileDate(end),'2026-10-20');
+  assert.equal(chileTime(end,false),'04:59');
+  assert.equal(sessionSpanLabel(start,end),'19/10/2026 22:30 → 20/10/2026 05:00');
+  const now=chileToUtc('2026-10-20','12:00');
+  const windows=historicalSessionWindows('bounce','date:2026-10-19',now,config);
+  assert.equal(windows.length,1);
+  assert.equal(windows[0].start,start);
+  assert.equal(windows[0].end,end);
+  assert.equal(chileTime(windows[0].end,false),'04:59');
+  assert.equal(historicalSessionWindows('bounce','date:2026-10-21',chileToUtc('2026-10-21','17:00'),config).length,0);
+  assert.match(historicalSelectionExplanation('bounce','date:2026-10-21',chileToUtc('2026-10-21','17:00'),config)??'',/21\/10\/2026 aún no comienza a las 22:30 en Chile/);
+  assert.equal(historicalSelectionExplanation('bounce','date:2026-10-19',now,config),null);
+  // 00:30 del 6 de septiembre de 2026 no existe en Chile por el salto de horario.
+  assert.match(historicalSelectionExplanation('bounce','date:2026-09-06',chileToUtc('2026-09-07','12:00'),{startTime:'00:30',endTime:'05:00',live:false})??'',/no existe en Chile/);
+  assert.match(historicalSelectionExplanation('bounce','date:2026-02-30',now,config)??'',/no existe en Chile|no tiene un formato válido/);
+  assert.equal(historicalSelectionExplanation('bounce','live',now,config),null);
+});
+
+test('G03 market owner key, session phases and catalog version guards stay isolated',()=>{
+  const start=chileToUtc('2026-10-19','22:30'),end=bounceWindowEnd(start,{startTime:'22:30',endTime:'05:00',live:false});
+  assert.notEqual(marketOwnerKey('bounce',start,end,0),marketOwnerKey('bounce',start,end,1));
+  assert.notEqual(marketOwnerKey('bounce',start,end,1),marketOwnerKey('asia',start,end,1));
+  assert.notEqual(marketOwnerKey('bounce',start,end,1),marketOwnerKey('bounce',start+1,end,1));
+  assert.equal(marketSessionPhase(start-1,start,end),'Pendiente');
+  assert.equal(marketSessionPhase(start,start,end),'En curso');
+  assert.equal(marketSessionPhase(end,start,end),'En curso');
+  assert.equal(marketSessionPhase(end+1,start,end),'Cerrada');
+  assert.equal(marketSessionPhase(start,start,end,true),'Parcial');
+  assert.deepEqual(mergeCatalogSymbols(['AAAUSDT','BBBUSDT'],['AAAUSDT'],true),['AAAUSDT','BBBUSDT'],'fallback incompleto no cierra la sesión');
+  assert.deepEqual(mergeCatalogSymbols(['AAAUSDT','BBBUSDT'],['AAAUSDT'],false),['AAAUSDT']);
+  assert.deepEqual(newCatalogSymbols(['AAAUSDT','BBBUSDT'],['AAAUSDT','BBBUSDT','CCCUSDT']),['CCCUSDT']);
+  assert.deepEqual(mergeCatalogSymbols(['AAAUSDT','BBBUSDT'],['AAAUSDT','AAAUSDT'],true),['AAAUSDT','BBBUSDT']);
 });

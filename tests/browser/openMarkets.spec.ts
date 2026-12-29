@@ -55,6 +55,7 @@ test('Apertura and Rebotes share one minute history and preserve both evaluators
   const fullRequests=()=>calls.filter(url=>url.pathname.endsWith('klines')&&url.searchParams.get('interval')==='1m'&&Number(url.searchParams.get('startTime'))===fullStart).length;
   const before=fullRequests();expect(before).toBe(1);
   await page.getByRole('tab',{name:/Rebotes.*horario configurable/}).click();
+  await page.getByRole('button',{name:'Editar horario',exact:true}).click();
   await page.getByLabel('Hora inicial de rebotes',{exact:true}).fill('11:30');
   await expect(page.getByText(/^Ventana Chile: 2026-09-29 11:30 → En vivo/)).toBeVisible();
   await expect(page.getByText('Candidatos por round trip desde OPEN (1)')).toBeVisible();

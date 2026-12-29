@@ -27,13 +27,14 @@ test('rebound session calendar selects exact Chile dates and retains live mode',
   await page.goto('/');
   const selector=page.getByRole('combobox',{name:'Ver sesión de Mercados abiertos',exact:true});
   await expect(selector.locator('option')).toHaveText(['Sesión actual','Fecha específica']);
+  await page.getByRole('button',{name:'Editar horario',exact:true}).click();
   await page.getByLabel('Hora inicial de rebotes',{exact:true}).fill('22:30');
   await page.getByRole('combobox',{name:'Fin de rebotes',exact:true}).selectOption('fixed');
   await page.getByLabel('Hora final de rebotes',{exact:true}).fill('05:00');
   await selector.selectOption({label:'Fecha específica'});
   const date=page.getByLabel('Fecha de sesión de Rebotes',{exact:true});
   await expect(date).toHaveAttribute('max','2026-10-21');
-  await expect(page.getByText('Selecciona una fecha válida cuya hora de inicio ya haya pasado en Chile.',{exact:true})).toBeVisible();
+  await expect(page.getByTestId('history-date-explanation')).toContainText('Selecciona una fecha válida cuya hora de inicio ya haya pasado en Chile. 21/10/2026 aún no comienza a las 22:30 en Chile.');
   await date.fill('2026-10-19');
   const table=page.getByRole('table',{name:'Sesiones anteriores',exact:true});
   await expect(table.locator('tbody tr')).toHaveCount(1);
