@@ -11,7 +11,8 @@ import { starColumn } from './starColumn';
 import { compareSortValues } from './sessionMetrics';
 import { CustomDateDetailModal } from './CustomDateDetailModal';
 import { evaluateNextWindow,usRegularWindow,type NextWindowReading } from './customForecast';
-import { averageCustomDays,averageExtremeMinute,filterCustomDays,customWindows,summarizeCustomDay,type CustomDateConfig,type CustomDay,type CustomPreset,type CustomWindow } from './customDate';
+import { averageCustomDays,averageExtremeMinute,filterCustomDays,customWindows,customQuerySummary,shouldShowCustomRow,summarizeCustomDay,type CustomDateConfig,type CustomDay,type CustomPreset,type CustomWindow } from './customDate';
+import { DEFAULT_SECONDS_CHUNK_MS, MAX_SECONDS_CANDLES, fetchSecondBars } from './customDateFetch';
 import { meetsMinimumMovement } from './minimumMovement';
 import { accumulatedColumn,type AccumulatedSnapshot } from './accumulatedDays';
 
@@ -28,7 +29,7 @@ const averageClock=(minute?:number)=>minute===undefined?'—':`${String(Math.flo
 const windowLabel=(window:CustomWindow)=>{const seconds=window.resolution==='1s',end=seconds?window.end+1:window.end;return `${displayDate(window.date)} ${chileTime(window.start,seconds)}–${chileDate(end)===window.date?'':`${displayDate(chileDate(end))} `}${chileTime(end,seconds)}${seconds?` (${window.durationSeconds} s)`:''}`;};
 const progressLabel=(days:CustomDay[],total:number)=>days.filter(day=>day.changePct!==undefined).length+'/'+total;
 const readingCell=(reading:NextWindowReading,kind:'horario'|'sesión')=>{
-  if(reading.status!=='READY'||!reading.scores)return <span className="text-slate-500">{reading.status==='IN_PROGRESS'?`${kind==='horario'?'Horario':'Sesión'} en curso`:reading.status==='INCOMPLETE'?'Datos incompletos':'Muestra insuficiente'}<small className="block">{reading.sample} transiciones válidas</small></span>;
+  if(reading.status!=='READY'||!reading.scores)return <span className="text-slate-500">{reading.status==='IN_PROGRESS'?`${kind==='horario'?'Horario':'Sesión'} en curso`:reading.status==='INCOMPLETE'?'Datos incompletos':'Muestra insuficiente'}<small className="block">{reading.sample} transiciones · {reading.similar} similares · {reading.evidence.toLowerCase()}</small></span>;
   const bias=reading.bias==='UP'?'Sesgo al alza':reading.bias==='DOWN'?'Sesgo a la baja':reading.bias==='FLAT'?'Sesgo lateral':'Sin dirección clara';
   const evidence=reading.evidence==='ESCASA'?'muestra escasa':reading.evidence==='LIMITADA'?'muestra limitada':'muestra moderada';
   return <div title={`Score histórico suavizado, no probabilidad predictiva. ${reading.sample} transiciones, ${reading.similar} después de días similares. Lateral = cambio entre ±${reading.flatBandPct?.toFixed(2)}%.`} className="min-w-36"><strong className="text-amber-200">{bias}</strong><small className="block text-emerald-300">Score alza {reading.scores.UP}/100</small><small className="block text-rose-300">Score baja {reading.scores.DOWN}/100</small><small className="block text-slate-300">Score lateral {reading.scores.FLAT}/100</small><small className="block text-slate-500">{reading.sample} casos · {reading.similar} similares · {evidence}</small><small className="block text-slate-500">Próx. {reading.targetDate?displayDate(reading.targetDate):'—'}</small></div>;
@@ -39,6 +40,7 @@ export function CustomDateDashboard({pins,togglePin,minimumMovementPct,accumulat
   const [draft,setDraft]=useState<CustomDateConfig>(initialConfig),[applied,setApplied]=useState<CustomDateConfig>(initialConfig),[snapshotAt,setSnapshotAt]=useState(Date.now()),[formError,setFormError]=useState('');
   const [rows,setRows]=useState<CustomRow[]>([]),[progress,setProgress]=useState({done:0,total:0}),[loadError,setLoadError]=useState('');
   const [selected,setSelected]=useState<{symbol:string;day:CustomDay;window:CustomWindow}|null>(null);
+  const [secondsProgress,setSecondsProgress]=useState({done:0,total:0});
   const [maximumDropInput,setMaximumDropInput]=useState('0');
   const [minimumRecoveryInput,setMinimumRecoveryInput]=useState('0');
   const maximumDropPct=Number(maximumDropInput),minimumRecoveryPct=Number(minimumRecoveryInput);
@@ -46,10 +48,14 @@ export function CustomDateDashboard({pins,togglePin,minimumMovementPct,accumulat
     const days=filterCustomDays(row.days,maximumDropPct,minimumRecoveryPct);
     const excluded=new Set(days.filter(day=>day.quality==='FILTRADO').map(day=>day.date));
     return {...row,days,regularDays:row.regularDays.filter(day=>!excluded.has(day.date))};
-  }).filter(row=>((maximumDropPct===0&&minimumRecoveryPct===0)||row.days.some(day=>day.changePct!==undefined))&&
-    (pins.includes(row.symbol)||minimumMovementPct<=0||row.days.some(day=>day.changePct!==undefined&&meetsMinimumMovement(day,minimumMovementPct)))),[rows,maximumDropPct,minimumRecoveryPct,pins,minimumMovementPct]);
+  }).filter(row=>{
+    if(!shouldShowCustomRow(row.days,maximumDropPct,minimumRecoveryPct))return false;
+    return pins.includes(row.symbol)||minimumMovementPct<=0||row.days.some(day=>day.changePct!==undefined&&meetsMinimumMovement(day,minimumMovementPct));
+  }),[rows,maximumDropPct,minimumRecoveryPct,pins,minimumMovementPct]);
   const candleCache=useRef(new Map<string,Candle[]>());
   const windows=useMemo(()=>customWindows(applied,snapshotAt),[applied,snapshotAt]);
+  const querySummary=useMemo(()=>customQuerySummary(windows),[windows]);
+  const dirty=useMemo(()=>(Object.keys(draft) as (keyof CustomDateConfig)[]).some(key=>draft[key]!==applied[key]),[draft,applied]);
   const apply=()=>{const at=Date.now();try{customWindows(draft,at);setFormError('');setSelected(null);candleCache.current.clear();setRows([]);setApplied({...draft});setSnapshotAt(at);}catch(error){setFormError(error instanceof Error?error.message:'Selección inválida');}};
   useEffect(()=>{if(!applied.live)return;const timer=setInterval(()=>{const now=Date.now();if(Math.floor(now/60000)!==Math.floor(snapshotAt/60000)){
     if(chileDate(now)!==chileDate(snapshotAt)){candleCache.current.clear();setRows([]);}
@@ -59,6 +65,9 @@ export function CustomDateDashboard({pins,togglePin,minimumMovementPct,accumulat
     const controller=new AbortController(),signal=controller.signal;
     if(!applied.live)setRows([]);
     setProgress({done:0,total:0});setLoadError('');
+    const secondsChunkSize=DEFAULT_SECONDS_CHUNK_MS/1000;
+    const secondsTotal=windows.reduce((sum,window)=>window.resolution==='1s'?sum+Math.max(1,Math.ceil((window.durationSeconds??0)/secondsChunkSize)):sum,0);
+    setSecondsProgress({done:0,total:0});
     void (async()=>{
       try{
         const allowed=await marketClient.symbols(signal);
@@ -71,6 +80,8 @@ export function CustomDateDashboard({pins,togglePin,minimumMovementPct,accumulat
         const jobs=selected.flatMap(symbol=>windows.map(window=>({symbol,window})));
         if(signal.aborted)return;
         setProgress({done:0,total:jobs.length});
+        setSecondsProgress({done:0,total:secondsTotal*selected.length});
+        let secondsCandlesFetched=0;
         const collected=new Map<string,CustomDay[]>(),collectedRegular=new Map<string,CustomDay[]>(),collectedDrops=new Map<string,Record<string,LastDrop|undefined>>(),result=new Map<string,CustomRow>();
         let cursor=0,done=0;
         const flush=()=>{if(!signal.aborted)setRows(old=>applied.live?[...new Map([...old,...result.values()].map(row=>[row.symbol,row])).values()]:[...result.values()]);};
@@ -84,7 +95,10 @@ export function CustomDateDashboard({pins,togglePin,minimumMovementPct,accumulat
             try{
               if(window.resolution==='1s'){
                 const lastSecond=Math.min(window.end,Math.floor(snapshotAt/1000)*1000-1);
-                const bars=lastSecond>=window.start?await historicalCandles(symbol,'1s',window.start,lastSecond,signal,undefined,lastSecond<snapshotAt-1000?300000:0):[];
+                const bars=lastSecond>=window.start?await fetchSecondBars(symbol,window.start,lastSecond,signal,{onProgress:()=>{if(!signal.aborted)setSecondsProgress(old=>({...old,done:old.done+1}));}}):[];
+                if(signal.aborted)return;
+                secondsCandlesFetched+=bars.length;
+                if(secondsCandlesFetched>MAX_SECONDS_CANDLES)throw new RangeError(`La descarga de segundos supera el tope de memoria de ${MAX_SECONDS_CANDLES.toLocaleString('es-CL')} velas.`);
                 day=summarizeCustomDay(window,bars,snapshotAt);
                 if(regular&&windows.length>1){
                   const regularEnd=Math.min(regular.end,Math.floor(snapshotAt/60000)*60000-1);
@@ -104,7 +118,7 @@ export function CustomDateDashboard({pins,togglePin,minimumMovementPct,accumulat
                 if(day.changePct!==undefined)lastDrop=latestMinuteDrop(bars.filter(bar=>bar.time>=window.start&&bar.time<=window.end),snapshotAt);
                 if(applied.live){if(day.quality==='GAP_API'||regularDay.quality==='GAP_API')candleCache.current.delete(cacheKey);else candleCache.current.set(cacheKey,bars);}
               }
-            }catch{if(signal.aborted)return;day={...window,quality:'ERROR'};regularDay={...(regular??window),quality:'ERROR'};}
+            }catch(error){if(signal.aborted)return;if(error instanceof Error&&error.message.includes('tope de memoria')){setLoadError(error.message);controller.abort();return;}day={...window,quality:'ERROR'};regularDay={...(regular??window),quality:'ERROR'};}
             if(signal.aborted)return;
             const days=[...(collected.get(symbol)??[]),day].sort((a,b)=>a.start-b.start);
             const regularDays=[...(collectedRegular.get(symbol)??[]),regularDay].sort((a,b)=>a.date.localeCompare(b.date));
@@ -166,11 +180,13 @@ export function CustomDateDashboard({pins,togglePin,minimumMovementPct,accumulat
         {!draft.secondsMode&&<label className="flex items-center gap-1"><input aria-label="Hasta hora actual en vivo" type="checkbox" checked={!!draft.live} onChange={e=>setDraft(old=>({...old,live:e.target.checked}))}/>Hasta hora actual · en vivo</label>}
         {!draft.secondsMode&&!draft.live&&<button className={button} onClick={()=>setDraft(old=>({...old,endTime:chileTime(Date.now(),false)}))}>Hora actual fija</button>}
         <button className="rounded-lg border border-amber-400 bg-amber-500/10 px-4 py-2 text-xs text-amber-200" onClick={apply}>Aplicar</button>
+        <span role="status" data-testid="custom-draft-status" className={dirty?'text-amber-300':'text-emerald-300'}>{dirty?'Cambios sin aplicar':'Cambios aplicados'}</span>
       </div>
       {formError&&<p role="alert" className="text-xs text-rose-300">{formError}</p>}
       <p className="text-xs text-slate-500">Si «Hasta» es anterior a «Desde», la ventana termina al día siguiente; cada fecha seleccionada corresponde al inicio del rango. En vivo usa la primera fecha seleccionada como inicio y una sola ventana continua hasta ahora; no promedia días. Segundos usa velas 1s y una duración de 1 a 600 s; 10:30 + 60 s incluye 10:30:00–10:30:59. Días hábiles = lunes a viernes; los feriados se distinguen por ausencia de velas. Los promedios excluyen días con datos incompletos; las horas promedio usan la hora local de Chile y se redondean al minuto. La última vela abierta no se usa. Los dos scores muestran frecuencias históricas suavizadas del siguiente día hábil, no probabilidades calibradas ni señales de compra. Sesión NY = 09:30 hasta cierre regular de Nueva York, con cambio de hora y cierres anticipados.</p>
     </div>
-    <div className="flex flex-wrap gap-2 text-xs text-slate-400"><span>Horario aplicado: {applied.secondsMode?`${applied.startTime} + ${applied.durationSeconds} s · 1s`:applied.live?`${displayDate(windows[0].date)} ${applied.startTime} → ${displayDate(chileDate(snapshotAt))} ${chileTime(snapshotAt,false)} · en vivo`:`${applied.startTime}–${applied.endTime}${applied.endTime<applied.startTime?' (+1 día)':''}`} · America/Santiago</span><span>·</span><span>{windows.length} fecha{windows.length===1?'':'s'}</span><span>·</span><span role="status">Consultas {progress.done}/{progress.total}</span>{applied.live&&<span>· Última vela cerrada: {chileTime(Math.floor(snapshotAt/60000)*60000-60000,false)}</span>}</div>
+    <div className="flex flex-wrap gap-2 text-xs text-slate-400"><span>Horario aplicado: {applied.secondsMode?`${applied.startTime} + ${applied.durationSeconds} s · 1s`:applied.live?`${displayDate(windows[0].date)} ${applied.startTime} → ${displayDate(chileDate(snapshotAt))} ${chileTime(snapshotAt,false)} · en vivo`:`${applied.startTime}–${applied.endTime}${applied.endTime<applied.startTime?' (+1 día)':''}`} · America/Santiago</span><span>·</span><span>{windows.length} fecha{windows.length===1?'':'s'}</span><span>·</span><span role="status">Consultas {progress.done}/{progress.total}</span>{applied.live&&<span>· Última vela cerrada: {chileTime(Math.floor(snapshotAt/60000)*60000-60000,false)}</span>}{applied.secondsMode&&<span data-testid="custom-seconds-progress">· Segmentos 1s {secondsProgress.done}/{secondsProgress.total}</span>}</div>
+    <p className="text-xs text-slate-300" data-testid="custom-query-info">Consulta aproximada: {querySummary.label}</p>
     {windows.length===1&&<p className="text-xs text-slate-400">«Ahora %» usa el último cierre de {applied.secondsMode?'1 s':'1 min'} consultado para {applied.live?'el período':'esa fecha'}. «Potencial» es la distancia desde ese cierre hasta el máximo observado en el horario; no pronostica una subida. {applied.secondsMode?'La última caída inusual de 1m no se calcula con velas 1s.':'La caída inusual se busca solo dentro del horario seleccionado.'}</p>}
     <label className="flex flex-wrap items-center gap-2 text-xs text-slate-300">Caída máxima ≤ <input aria-label="Caída máxima en Custom-date (%)" type="number" min="-100" max="0" step="0.1" value={maximumDropInput} className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1" onBlur={()=>{if(maximumDropInput==='')setMaximumDropInput('0');}} onChange={event=>{const value=event.target.valueAsNumber;if(event.target.value===''||Number.isFinite(value)&&value>=-100&&value<=0){setMaximumDropInput(event.target.value);setSelected(null);}}}/>% <span className="text-slate-500">0% sin filtro. −3% muestra caídas de 3% o más desde el OPEN de cada fecha en el horario aplicado. Los días que no cumplen muestran NA y se excluyen de promedios, extremos y puntuaciones. Solo se muestran acciones con al menos un día que cumpla, incluidas las estrellas. Se aplica al editar sin repetir consultas.</span></label>
     <label className="flex flex-wrap items-center gap-2 text-xs text-slate-300">Desde mínimo ≥ <input aria-label="Desde mínimo en Custom-date (%)" type="number" min="0" step="0.1" value={minimumRecoveryInput} className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1" onBlur={()=>{if(minimumRecoveryInput==='')setMinimumRecoveryInput('0');}} onChange={event=>{const value=event.target.valueAsNumber;if(event.target.value===''||Number.isFinite(value)&&value>=0){setMinimumRecoveryInput(event.target.value);setSelected(null);}}}/>% <span className="text-slate-500">0% sin filtro. 2% muestra recuperaciones de al menos 2% desde el mínimo hasta el último cierre observado de cada fecha en el horario aplicado. Se combina con caída máxima: ambos filtros deben cumplirse el mismo día. Los demás días muestran NA.</span></label>

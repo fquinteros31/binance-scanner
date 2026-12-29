@@ -1,4 +1,4 @@
-import { addDays,chileDate,chileTime,chileToUtc,datesBetween,validChileLocal,weekday } from '../historical/time';
+import { addDays,chileDate,chileOffset,chileTime,chileToUtc,datesBetween,displayDate,validChileLocal,weekday } from '../historical/time';
 import { meetsMaximumDrop } from './minimumMovement';
 import type { Candle } from '../utils/analysis';
 
@@ -49,6 +49,20 @@ export function customWindows(config:CustomDateConfig,now:number):CustomWindow[]
   });
 }
 
+export type CustomQuerySummary={dates:string[];precision:'1m'|'1s';hours:string;windows:number;approxBarsPerAsset:number;approxRequestsPerAsset:number;offset:string;label:string};
+export function customQuerySummary(windows:CustomWindow[]):CustomQuerySummary{
+  const precision=windows.some(window=>window.resolution==='1s')?'1s':'1m';
+  const step=precision==='1s'?1000:60_000,chunk=precision==='1s'?60:1000;
+  const lengths=windows.map(window=>precision==='1s'?(window.durationSeconds??Math.max(1,Math.round((window.end-window.start+1)/step))):Math.max(1,Math.round((window.end-window.start+1)/step)));
+  const approxBarsPerAsset=lengths.reduce((sum,value)=>sum+value,0);
+  const approxRequestsPerAsset=lengths.reduce((sum,value)=>sum+Math.max(1,Math.ceil(value/chunk)),0);
+  const hours=precision==='1s'?`${chileTime(windows[0]?.start??0,true)} + ${windows[0]?.durationSeconds??0} s`:`${windows[0]?chileTime(windows[0].start,false):'-'}–${windows.length?chileTime(windows[windows.length-1].end,false):'-'}`;
+  const offset=windows.length?chileOffset(windows[0].start):'';
+  const dates=windows.map(window=>displayDate(window.date));
+  const label=`${dates.join(', ')||'sin fechas'} · ${hours} (${offset}) · precisión ${precision==='1s'?'1 s':'1 min'} · ${windows.length} ventana${windows.length===1?'':'s'} · ≈${approxBarsPerAsset.toLocaleString('es-CL')} velas por activo (≈${approxRequestsPerAsset} consulta${approxRequestsPerAsset===1?'':'s'})`;
+  return {dates,precision,hours,windows:windows.length,approxBarsPerAsset,approxRequestsPerAsset,offset,label};
+}
+
 export function summarizeCustomDay(window:CustomWindow,bars:Candle[],now:number):CustomDay{
   const step=window.resolution==='1s'?1000:60000;
   const observedEnd=Math.min(window.end,Math.floor(now/step)*step-1);
@@ -78,6 +92,11 @@ export function averageExtremeMinute(days:CustomDay[],kind:'lowTime'|'highTime')
     return clockMinute<startHour*60+startMinute?clockMinute+1440:clockMinute;
   });
   return minutes.length?Math.round(minutes.reduce((sum,value)=>sum+value,0)/minutes.length):undefined;
+}
+
+export function shouldShowCustomRow(days:CustomDay[],thresholdPct:number,minimumRecoveryPct=0):boolean{
+  if(thresholdPct===0&&minimumRecoveryPct===0)return true;
+  return filterCustomDays(days,thresholdPct,minimumRecoveryPct).some(day=>day.changePct!==undefined);
 }
 
 // Keep every selected date, but exclude nonmatching days from all derived metrics.
