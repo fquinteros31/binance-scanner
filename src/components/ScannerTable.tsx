@@ -15,7 +15,7 @@ import { RecentLowBadge } from './RecentLowBadge';
 import { MomentumBadge } from './MomentumBadge';
 import { LastDropCell } from './LastDropCell';
 import { LowCell } from './LowColumns';
-import { downloadVisibleTable } from '../utils/tableMarkdown';
+import { downloadRows } from '../utils/tableMarkdown';
 import { TableViewport } from './ui/TableViewport';
 import { AsyncState } from './ui/AsyncState';
 import { unusualCapabilities } from '../utils/unusual';
@@ -41,6 +41,17 @@ export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAler
   };
   const columns = scannerColumns(context).filter(column => column.visible);
   const columnKey = columns.map(column => column.id).join('|');
+  const download = () => {
+    const snapshotAt = Date.now();
+    downloadRows({
+      title: `${unusualTable ? 'Inusuales fuera del filtro' : 'Tabla'} ${module}`,
+      prefix: `${unusualTable ? 'tabla_inusuales' : 'tabla'}_${module}`,
+      columns: columns.map(column => ({ label: column.label, exportText: (coin: ProcessedCoin) => column.exportText(coin, context) })),
+      rows: [...coins],
+      context: [`Módulo: ${module}.`, 'Filas exportadas según los filtros y el orden visibles.', `Inusuales: ${unusualCapabilities('crypto').description}`],
+      at: snapshotAt,
+    });
+  };
   const hasTable = coins.length > 0 && !(cards && module !== 'bottoms');
 
   useEffect(() => {
@@ -65,7 +76,7 @@ export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAler
 
   if (!coins.length) return <AsyncState variant="empty" title="Sin coincidencias verificadas" detail="Ningún par cumple estos filtros. Revisa los filtros y la cobertura; «Solo confirmadas» oculta las que todavía esperan confirmación." actionLabel="Quitar filtros de vista" onAction={onClearViewFilters} className="rounded-2xl p-8" />;
 
-  if (cards && module !== 'bottoms') return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{coins.map(coin => {
+  if (cards && module !== 'bottoms') return <div className="space-y-2"><div className="flex justify-end"><button type="button" className="rounded-lg border border-cyan-700 px-3 py-1 text-xs text-cyan-200 hover:border-cyan-400" onClick={download}>Descargar .md tabla</button></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{coins.map(coin => {
     const alert = rowAlerts[coin.symbol];
     return <article key={coin.symbol} className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-4">
       <div>{pinButton(coin, onTogglePin)}<button onClick={() => onSelect(coin)} className="font-bold text-amber-300">{coin.symbol} · {formatPrice(coin.lastPrice)}</button>{membership(coin)}{alert && now - alert.at < 20000 && <div role="status" data-testid="row-alert" className="mt-2 rounded border border-current p-1 text-xs font-semibold">{alert.reason}<span className="block font-normal">Visible durante 20 s</span></div>}{coin.displayMemory?.pending.length ? <div data-testid="last-reading" className="mt-1 text-xs text-amber-300" title={coin.displayMemory.pending.join(', ') + ': último cálculo válido; esperando datos nuevos. Los avisos exigen datos recientes.'}>Último cálculo · actualizando</div> : null}{coin.opportunityReasons?.map(reason => <div key={reason} className="text-xs text-violet-300">{reason}</div>)}</div>
@@ -81,7 +92,7 @@ export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAler
       <div className="text-xs text-slate-400">Invalidación {invalidationMarkup(coin, context)}</div>
       {!compact && <><div className="flex flex-wrap gap-3 text-xs">{visibleMetrics.map(metric => <span key={metric}>{metricLabels[metric]} {changeSpan(coin[metricFields[metric]] as number | undefined)}</span>)}</div><SignalBadge signal={displaySignalFor(coin, now)} /><MomentumBadge reading={coin.momentum} /></>}
     </article>;
-  })}</div>;
+  })}</div></div>;
 
   const headerClass = (column: typeof columns[number]) => {
     const sticky = column.sticky && stickyCoinLeft !== null;
@@ -94,7 +105,7 @@ export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAler
   };
 
   return <div className="rounded-2xl border border-slate-800 bg-slate-900/60">
-    <div className="flex justify-end px-3 pt-2"><button type="button" className="rounded-lg border border-cyan-700 px-3 py-1 text-xs text-cyan-200 hover:border-cyan-400" onClick={() => downloadVisibleTable(tableRef.current, `${unusualTable ? 'Inusuales fuera del filtro' : 'Tabla'} ${module}`, `${unusualTable ? 'tabla_inusuales' : 'tabla'}_${module}`, [`Módulo: ${module}.`, 'Filas exportadas según los filtros y el orden visibles.', `Inusuales: ${unusualCapabilities('crypto').description}`])}>Descargar .md tabla</button></div>
+    <div className="flex justify-end px-3 pt-2"><button type="button" className="rounded-lg border border-cyan-700 px-3 py-1 text-xs text-cyan-200 hover:border-cyan-400" onClick={download}>Descargar .md tabla</button></div>
     <p className="px-3 py-2 text-xs text-slate-500">Pulsa una columna para ordenar todas las filas. ★ mantiene la moneda visible sin darle prioridad. Pulsa ★ para ordenar marcadas primero o al final. Desplaza la tabla horizontalmente para ver todos los períodos. Señales primero; después los períodos seleccionados.</p>
     <TableViewport label={unusualTable ? 'Desplazar columnas de inusuales fuera del filtro' : `Desplazar columnas de ${moduleLabels[module]}`} testId="table-scroll">
       <table ref={tableRef} data-sticky-coin={stickyCoinLeft !== null ? 'true' : 'false'} className="w-full text-left text-xs">

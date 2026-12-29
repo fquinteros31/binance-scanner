@@ -89,7 +89,7 @@ export function changeSpan(value: number | undefined) {
 }
 
 function changeText(value: number | undefined) {
-  return Number.isFinite(value) ? formatPercent(value) : 'Sin calcular';
+  return Number.isFinite(value) ? formatPercent(value) : '-';
 }
 
 const alertIcons: Record<ScannerAlert['kind'], React.ComponentType<{ className?: string }>> = {
@@ -121,7 +121,7 @@ function invalidationText(coin: ProcessedCoin, context: ScannerColumnContext) {
   const support = context.module === 'bottoms' ? complete.length ? Math.max(...complete.map(w => w!.low)) : undefined : coin.technical?.support;
   const atr = context.module === 'bottoms' ? coin.history?.dailySignal.atr : coin.technical?.atr;
   const stop = support && atr && support > atr ? support - atr : undefined;
-  return stop && stop < coin.lastPrice && displaySignalFor(coin, context.now).status !== 'insufficient' ? `${formatPrice(stop)} (${formatPercent((stop / coin.lastPrice - 1) * 100)})` : 'Sin calcular';
+  return stop && stop < coin.lastPrice && displaySignalFor(coin, context.now).status !== 'insufficient' ? `${formatPrice(stop)} (${formatPercent((stop / coin.lastPrice - 1) * 100)})` : '-';
 }
 
 function primaryMetricOf(context: ScannerColumnContext): DropMetric {
@@ -159,15 +159,15 @@ function principalText(coin: ProcessedCoin, context: ScannerColumnContext) {
   if (context.module === 'dips' || context.module === 'pumps') return changeText(coin[metricFields[primaryMetricOf(context)]] as number | undefined);
   if (context.module === 'bottoms') {
     const complete = context.timeframes.map(tf => coin.history?.windows[tf]).filter(w => w?.complete);
-    if (!complete.length) return 'Sin calcular';
+    if (!complete.length) return '-';
     const nearest = complete.reduce((best, window) => window!.distance < best!.distance ? window : best, complete[0]);
     return formatPercent(nearest!.distance);
   }
   if (context.module === 'opportunities') {
     const signal = displaySignalFor(coin, context.now);
-    return signal.status === 'insufficient' || !Number.isFinite(signal.score) ? 'Sin calcular' : `${signal.score}/100`;
+    return signal.status === 'insufficient' || !Number.isFinite(signal.score) ? '-' : `${signal.score}/100`;
   }
-  return coin.pace && Number.isFinite(coin.pace.range) ? formatPercent(coin.pace.range) : 'Sin calcular';
+  return coin.pace && Number.isFinite(coin.pace.range) ? formatPercent(coin.pace.range) : '-';
 }
 
 export function scannerColumns(context: ScannerColumnContext): ScannerColumn[] {
@@ -231,22 +231,22 @@ export function scannerColumns(context: ScannerColumnContext): ScannerColumn[] {
 
   add({
     id: 'signal', label: 'Señal 0-100 / antigüedad', sortField: 'signalAge', visible: full, align: 'left', order: 50,
-    render: (coin, ctx) => <SignalTiming scope={module} symbol={coin.symbol} now={ctx.now} />, exportText: coin => (coin as ProcessedCoin & { signal?: number }).signal?.toString() ?? '',
+    render: (coin, ctx) => <SignalTiming scope={module} symbol={coin.symbol} now={ctx.now} />, exportText: (coin, ctx) => { const score = displaySignalFor(coin, ctx.now).score; return Number.isFinite(score) ? `${score}/100` : '-'; },
   });
   add({
     id: 'recovery', label: 'Recuperación 0-100', sortField: 'recovery', visible: full, align: 'left', order: 60,
-    render: coin => <RecoveryBadge reading={coin.recovery} />, exportText: coin => coin.recovery?.score !== undefined ? `${coin.recovery.score}/100` : 'Sin calcular',
+    render: coin => <RecoveryBadge reading={coin.recovery} />, exportText: coin => coin.recovery?.score !== undefined ? `${coin.recovery.score}/100` : '-',
   });
   add({
     id: 'lastDrop', label: 'Última caída inusual', sortField: 'lastDrop', visible: full, align: 'left', order: 70,
-    render: (coin, ctx) => <LastDropCell drop={coin.lastUnusualDrop} now={ctx.now} />, exportText: coin => coin.lastUnusualDrop ? `${coin.lastUnusualDrop.change.toFixed(2)}% · ${coin.lastUnusualDrop.period}` : 'Sin registro',
+    render: (coin, ctx) => <LastDropCell drop={coin.lastUnusualDrop} now={ctx.now} />, exportText: coin => coin.lastUnusualDrop ? `${coin.lastUnusualDrop.change.toFixed(2)}% · ${coin.lastUnusualDrop.period}` : '-',
   });
   add({
     id: 'customRange', label: 'Mínimo del rango elegido', sortField: 'customRange', visible: full, align: 'right', order: 80, cellClass: 'text-xs',
     render: coin => coin.customRange
       ? <><strong>{coin.customRange.distance === undefined ? 'Sin calcular' : `${coin.customRange.distance >= 0 ? '+' : ''}${coin.customRange.distance.toFixed(2)}%`}</strong><small className="block">mín. {formatPrice(coin.customRange.low)}{coin.customRange.coverage === 'partial' && ' · parcial'}</small></>
       : <span className="text-slate-500">Sin calcular</span>,
-    exportText: coin => coin.customRange ? (coin.customRange.distance === undefined ? 'Sin calcular' : `${coin.customRange.distance >= 0 ? '+' : ''}${coin.customRange.distance.toFixed(2)}%`) : 'Sin calcular',
+    exportText: coin => coin.customRange && coin.customRange.distance !== undefined ? `${coin.customRange.distance >= 0 ? '+' : ''}${coin.customRange.distance.toFixed(2)}%` : '-',
   });
   add({
     id: 'execution', label: 'Ejecución', sortField: 'execution', visible: full, align: 'left', order: 90,
@@ -255,24 +255,24 @@ export function scannerColumns(context: ScannerColumnContext): ScannerColumn[] {
   });
   add({
     id: 'unusual', label: `Inusual · ${unusualCapabilities('crypto').label}`, sortField: 'unusual', visible: full, align: 'left', order: 100,
-    render: coin => <UnusualBadge reading={coin.unusual} profile="crypto" />, exportText: coin => coin.unusual?.events.map(event => `${event.direction === 'up' ? 'Subida' : 'Caída'} inusual ${event.period} ${formatPercent(event.change)}`).join('; ') || 'Sin movimiento inusual',
+    render: coin => <UnusualBadge reading={coin.unusual} profile="crypto" />, exportText: coin => coin.unusual?.events.map(event => `${event.direction === 'up' ? 'Subida' : 'Caída'} inusual ${event.period} ${formatPercent(event.change)}`).join('; ') || '-',
   });
   if (module === 'bottoms') add({
     id: 'range', label: `Rango ${rangePeriod} / posición`, visible: full, align: 'left', order: 120,
     render: (coin, ctx) => <PriceRangeCell range={coin.priceRanges?.[rangePeriod]} now={ctx.now} />,
-    exportText: coin => { const range = coin.priceRanges?.[rangePeriod]; return range ? `${formatPrice(range.low)}–${formatPrice(range.high)} / ${range.positionPct === undefined ? 'Sin calcular' : `${range.positionPct.toFixed(1)}%`}` : 'Sin calcular'; },
+    exportText: coin => { const range = coin.priceRanges?.[rangePeriod]; return range ? `${formatPrice(range.low)}–${formatPrice(range.high)} / ${range.positionPct === undefined ? '-' : `${range.positionPct.toFixed(1)}%`}` : '-'; },
   });
   add({
     id: 'score', label: 'Fuerza técnica /100', sortField: 'score', visible: full, align: 'left', order: 130,
-    render: (coin, ctx) => <SignalBadge signal={displaySignalFor(coin, ctx.now)} />, exportText: (coin, ctx) => { const score = displaySignalFor(coin, ctx.now).score; return Number.isFinite(score) ? `${score}/100` : 'Sin calcular'; },
+    render: (coin, ctx) => <SignalBadge signal={displaySignalFor(coin, ctx.now)} />, exportText: (coin, ctx) => { const score = displaySignalFor(coin, ctx.now).score; return Number.isFinite(score) ? `${score}/100` : '-'; },
   });
   add({
     id: 'momentum', label: 'Impulso', sortField: 'momentum', visible: full, align: 'left', order: 140,
-    render: coin => <MomentumBadge reading={coin.momentum} />, exportText: coin => coin.momentum?.stage ?? 'Sin calcular',
+    render: coin => <MomentumBadge reading={coin.momentum} />, exportText: coin => coin.momentum?.stage ?? '-',
   });
   add({
     id: 'pace', label: 'Ritmo · minuto cerrado (%)', sortField: 'pace', visible: full, align: 'left', order: 150,
-    render: coin => <PaceBadge pace={coin.pace} />, exportText: coin => coin.pace && Number.isFinite(coin.pace.range) ? `${formatPercent(coin.pace.range)} ${coin.pace.direction ?? ''}`.trim() : 'Sin calcular',
+    render: coin => <PaceBadge pace={coin.pace} />, exportText: coin => coin.pace && Number.isFinite(coin.pace.range) ? `${formatPercent(coin.pace.range)} ${coin.pace.direction ?? ''}`.trim() : '-',
   });
 
   let dynamicOrder = 160;
@@ -308,12 +308,12 @@ export function scannerColumns(context: ScannerColumnContext): ScannerColumn[] {
   add({
     id: 'entryWatch', label: 'Entrada a vigilar (USDT)', visible: full, align: 'left', order: 400,
     render: (coin, ctx) => <EntryWatch compact coin={coin} module={module} timeframes={timeframes} now={ctx.now} />,
-    exportText: (coin, ctx) => ctx.planFor(coin).levels[0] ? formatPrice(ctx.planFor(coin).levels[0].price) : 'Sin calcular',
+    exportText: (coin, ctx) => ctx.planFor(coin).levels[0] ? formatPrice(ctx.planFor(coin).levels[0].price) : '-',
   });
   add({
     id: 'entryDistance', label: 'Distancia a entrada (%)', sortField: 'entryDistance', visible: full, align: 'right', order: 410, cellClass: 'font-mono text-sky-300',
     render: (coin, ctx) => <span title="(Nivel de entrada / precio actual - 1) × 100">{ctx.planFor(coin).levels[0] ? formatPercent(ctx.planFor(coin).levels[0].distance) : 'Sin calcular'}</span>,
-    exportText: (coin, ctx) => ctx.planFor(coin).levels[0] ? formatPercent(ctx.planFor(coin).levels[0].distance) : 'Sin calcular',
+    exportText: (coin, ctx) => ctx.planFor(coin).levels[0] ? formatPercent(ctx.planFor(coin).levels[0].distance) : '-',
   });
   add({
     id: 'invalidation', label: 'Invalidación (USDT)', visible: full, align: 'right', order: 420,
@@ -322,7 +322,7 @@ export function scannerColumns(context: ScannerColumnContext): ScannerColumn[] {
   if (module === 'bottoms') add({
     id: 'dailySignal', label: 'Tendencia diaria', visible: full, align: 'left', order: 430,
     render: coin => <SignalBadge daily signal={coin.history?.dailySignal ?? { status: 'insufficient', updatedAt: 0, reasons: ['Sin historial diario'] }} />,
-    exportText: coin => coin.history?.dailySignal?.status ?? 'Sin calcular',
+    exportText: coin => coin.history?.dailySignal?.status ?? '-',
   });
   add({
     id: 'volume', label: 'Volumen 24 h (USDT)', sortField: 'quoteVolume24h', visible: full, align: 'right', order: 440, cellClass: 'font-mono whitespace-nowrap',
@@ -331,7 +331,7 @@ export function scannerColumns(context: ScannerColumnContext): ScannerColumn[] {
   add({
     id: 'recentRebound', label: 'Rebote desde mínimo ~15m', sortField: 'recentRebound', visible: full, align: 'right', order: 460,
     render: (coin, ctx) => <RecentLowBadge reading={coin.recentLow} now={ctx.now} />,
-    exportText: coin => coin.recentLow ? `${formatPrice(coin.recentLow.low)} ${formatPercent(coin.recentLow.rebound)}` : 'Sin calcular',
+    exportText: coin => coin.recentLow ? `${formatPrice(coin.recentLow.low)} ${formatPercent(coin.recentLow.rebound)}` : '-',
   });
 
   columns.sort((a, b) => {
