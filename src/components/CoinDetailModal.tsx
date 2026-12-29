@@ -36,7 +36,8 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
   const [stopLossPercent, setStopLossPercent] = useState<number>(5);
 
   useEffect(() => {
-    if (!coin) return;
+    // La serie de velas solo se pide cuando la pestaña de gráfico está visible y para su intervalo activo.
+    if (!coin || activeTab !== 'chart') return;
     const controller = new AbortController();
     setKlines([]); setKlineError(''); setIsLoadingKlines(true);
     marketClient.candles(coin.symbol, klineInterval, 80, controller.signal)
@@ -44,7 +45,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
       .catch(error => { if (!controller.signal.aborted) setKlineError(error.message); })
       .finally(() => { if (!controller.signal.aborted) setIsLoadingKlines(false); });
     return () => controller.abort();
-  }, [coin?.symbol, klineInterval]);
+  }, [coin?.symbol, klineInterval, activeTab]);
 
   if (!coin) return null;
 

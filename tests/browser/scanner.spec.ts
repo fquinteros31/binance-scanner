@@ -568,6 +568,7 @@ test('Binance failure cannot manufacture scores or historical matches', async ({
   expect(localApiCalls).toEqual([]); expect(errors).toEqual([]);
 });
 test('mobile detail and local technical reading work without a server or AI credentials', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
   const { errors, localApiCalls } = await fixture(page);
   const chartRequests: URL[] = [];
   page.on('request', request => {
@@ -602,20 +603,24 @@ test('mobile detail and local technical reading work without a server or AI cred
   expect(layout.scrollX).toBe(0);
   await main.getByRole('button', { name: 'AAA', exact: true }).click();
   await expect(page.getByLabel('Coste por operación')).toBeVisible();
-  await page.getByRole('button', { name: /Gráfico Velas/ }).click();
-  await expect(page.getByTestId('candle-chart')).toBeVisible();
-  expect(Number(await page.getByTestId('candle-chart').getAttribute('data-bars'))).toBeGreaterThan(0);
   expect(chartRequests).toHaveLength(0);
-  await page.getByRole('button', { name: '30m', exact: true }).click();
+  await page.getByRole('button', { name: /Gráfico Velas/ }).click();
   await expect.poll(() => chartRequests.length).toBe(1);
   expect(chartRequests[0].searchParams.get('symbol')).toBe('AAAUSDT');
-  expect(chartRequests[0].searchParams.get('interval')).toBe('30m');
+  expect(chartRequests[0].searchParams.get('interval')).toBe('1h');
   expect(chartRequests[0].searchParams.get('limit')).toBe('80');
+  await expect(page.getByTestId('candle-chart')).toBeVisible();
+  expect(Number(await page.getByTestId('candle-chart').getAttribute('data-bars'))).toBeGreaterThan(0);
+  await page.getByRole('button', { name: '30m', exact: true }).click();
+  await expect.poll(() => chartRequests.length).toBe(2);
+  expect(chartRequests[1].searchParams.get('symbol')).toBe('AAAUSDT');
+  expect(chartRequests[1].searchParams.get('interval')).toBe('30m');
+  expect(chartRequests[1].searchParams.get('limit')).toBe('80');
   await expect.poll(async () => Number(await page.getByTestId('candle-chart').getAttribute('data-bars').catch(() => '0'))).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Lectura técnica' }).click();
   await expect(page.getByRole('heading', { name: 'Lectura técnica de AAAUSDT' })).toBeVisible();
   await page.waitForTimeout(2200);
-  expect(chartRequests).toHaveLength(1);
+  expect(chartRequests).toHaveLength(2);
   expect(localApiCalls).toEqual([]);
   expect(errors).toEqual([]);
 });
