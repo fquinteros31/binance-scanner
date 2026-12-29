@@ -7,7 +7,7 @@ test('B02: la cabecera distingue el respaldo REST del flujo en vivo con datos v�
   const { update, errors } = await fixture(page, { live: true });
   await page.goto('/');
   await page.getByRole('tab', { name: /^Caídas/ }).click();
-  const headerStatus = page.locator('header p').first();
+  const headerStatus = page.locator('header').first();
   // El socket puede estar abierto, pero sin un mensaje válido no se anuncia «En vivo».
   await expect(headerStatus).not.toContainText('En vivo');
   await expect(headerStatus).toContainText(/Conectando|Respaldo REST|Sin datos recientes/);

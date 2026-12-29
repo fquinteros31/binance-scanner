@@ -23,6 +23,7 @@ import { signalForCoin, formatPercent } from '../utils/scanner';
 import { ProcessedCoin, KlineData, ScannerModule, BottomTimeframe } from '../types';
 import { formatPrice, formatVolume, getBinanceTradeUrl } from '../utils/binance';
 import { Dialog } from './ui/Dialog';
+import { NumberField } from './ui/NumberField';
 
 interface CoinDetailModalProps {
   module?: ScannerModule;
@@ -211,9 +212,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
               })()}
               {coin.history && <div className="space-y-3"><SignalBadge daily signal={coin.history.dailySignal} /><div className="flex gap-4 flex-wrap text-xs">{bottomTimeframes.map(tf => <span key={tf}>{tf.toUpperCase()}: {coin.history.windows[tf]?.complete ? `${formatPrice(coin.history.windows[tf].low)} · ${formatPercent(coin.history.windows[tf].distance)}` : 'historial insuficiente'}</span>)}</div></div>}
               {klineError && <p role="alert" className="text-rose-300 text-xs">{klineError}</p>}
-              <label className="text-xs text-slate-400 block">Coste estimado por operación (comisión + deslizamiento), %:
-                <input aria-label="Coste por operación" type="number" min="0" max="10" step="0.05" value={costPercent} onChange={e => setCostPercent(Math.max(0, Math.min(10, Number(e.target.value) || 0)))} className="ml-2 w-20 p-2 bg-slate-950 border border-slate-700 rounded" />
-              </label>
+              <NumberField label="Coste por operación (comisión + deslizamiento), %" value={costPercent} onChange={setCostPercent} min={0} max={10} help="Comisión y deslizamiento estimados por operación. 2 equivale a 2 %, no a 0,02 %." className="max-w-sm" inputClassName="max-w-28" />
               <p className="text-xs text-slate-500">Simulación al precio actual. Objetivos elegidos por ti, no predicciones. Costes de entrada y salida incluidos; ajusta la estimación a tu cuenta. Los niveles Fibonacci son referencias del rango de 24 h, sin confirmar el orden de los extremos.</p>
               {/* Quick Summary Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -275,25 +274,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {/* Capital Input */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-300">
-                      Monto a Invertir (USDT):
-                    </label>
-                    <div className="relative">
-                      <DollarSign className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="number"
-                        min="10"
-                        step="50"
-                        value={investmentUSDT}
-                        onChange={(e) => setInvestmentUSDT(Math.max(1, Number(e.target.value)))}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-sm text-white font-mono focus:border-amber-400 focus:outline-none"
-                      />
-                    </div>
-                    <span className="text-xs text-slate-500 font-mono block">
-                      Recibirás ≈ {coinsPurchased.toFixed(4)} {coin.baseAsset}
-                    </span>
-                  </div>
+                  <NumberField label="Monto a Invertir (USDT)" value={investmentUSDT} onChange={value => setInvestmentUSDT(Math.max(1, value))} min={1} unit="USDT" help={`Recibirás ~ ${coinsPurchased.toFixed(4)} ${coin.baseAsset}`} />
 
                   {/* Target Gain % */}
                   <div className="space-y-1.5">

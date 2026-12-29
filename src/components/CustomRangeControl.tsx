@@ -18,14 +18,14 @@ export function CustomRangeControl({ value, onChange, status, failed = 0, onRetr
     <div className="flex flex-wrap gap-2 items-center">
       <strong>Comparar con mínimo de fecha y horario</strong>
       <span className="text-slate-500">Hora de Chile (America/Santiago)</span>
-      <input aria-label="Fecha del rango" type="date" className={input} value={draft.date} onChange={e => setDraft(old => ({ ...old, date: e.target.value }))} />
-      <input aria-label="Inicio del rango" type="time" step={300} className={input} value={draft.start} onChange={e => setDraft(old => ({ ...old, start: e.target.value }))} />
+      <label className="flex items-center gap-1">Fecha <input aria-label="Fecha del rango" aria-describedby="custom-range-status custom-range-help" type="date" className={input} value={draft.date} onChange={e => setDraft(old => ({ ...old, date: e.target.value }))} /></label>
+      <label className="flex items-center gap-1">Inicio <input aria-label="Inicio del rango" aria-describedby="custom-range-status custom-range-help" type="time" step={300} className={input} value={draft.start} onChange={e => setDraft(old => ({ ...old, start: e.target.value }))} /></label>
       <span>a</span>
-      <input aria-label="Fin del rango" type="time" step={300} className={input} value={draft.end} onChange={e => setDraft(old => ({ ...old, end: e.target.value }))} />
-      <button className={input} onClick={apply}>Calcular rango</button>
+      <label className="flex items-center gap-1">Fin <input aria-label="Fin del rango" aria-describedby="custom-range-status custom-range-help" type="time" step={300} className={input} value={draft.end} onChange={e => setDraft(old => ({ ...old, end: e.target.value }))} /></label>
+      <button className={input} aria-describedby="custom-range-status custom-range-help" onClick={apply}>Calcular rango</button>
       {failed > 0 && onRetry && <button className={input} onClick={onRetry}>Reintentar fallidos ({failed})</button>}
     </div>
-    <p className="text-slate-400" role="status">{dirty ? 'Cambios sin aplicar; pulsa Calcular rango.' : shown}</p>
-    <p className="text-slate-500">Intervalo semiabierto [inicio, fin) en hora de Chile. Solo velas cerradas de 5 min dentro del tramo; las horas deben ser múltiplos de 5 min y no se redondean automáticamente.</p>
+    <p id="custom-range-status" className="text-slate-400" role="status">{dirty ? 'Cambios sin aplicar; pulsa Calcular rango.' : shown}</p>
+    <p id="custom-range-help" className="text-slate-500">Intervalo semiabierto [inicio, fin) en hora de Chile. Solo velas cerradas de 5 min dentro del tramo; las horas deben ser múltiplos de 5 min y no se redondean automáticamente.</p>
   </div>;
 }

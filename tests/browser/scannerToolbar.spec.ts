@@ -120,9 +120,7 @@ test('E05: los cinco módulos comparten barra, grupos Universo/Vista y chip del 
     await expect(toolbar).toBeVisible();
     await expect(toolbar.getByRole('searchbox', { name: 'Buscar moneda' })).toBeVisible();
     await expect(toolbar.locator('#select-min-volume')).toBeVisible();
-    const main = tab === 'Oportunidades'
-      ? toolbar.getByRole('spinbutton', { name: mainLabel })
-      : toolbar.getByRole('combobox', { name: mainLabel });
+    const main = toolbar.getByLabel(mainLabel, { exact: true });
     await expect(main).toBeVisible();
     await openScannerPanel(page, 'Filtros');
     const filters = page.locator('#scanner-panel-filters');

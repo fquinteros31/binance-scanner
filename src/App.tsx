@@ -65,6 +65,7 @@ import { latestRapidEvents } from './utils/rapidEvents';
 import type { LowBreakEvent } from './utils/lowBreak';
 import { getScreenCapabilities, initialScreen, initialScannerModule, type Destination } from './navigation';
 import { Button } from './components/ui/Button';
+import { AsyncState } from './components/ui/AsyncState';
 
 function read<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? { ...fallback, ...JSON.parse(raw) } : fallback; } catch { return fallback; }
@@ -125,6 +126,7 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false), [historyOpen, setHistoryOpen] = useState(false), [plannerOpen, setPlannerOpen] = useState(false);
   const [search, setSearch] = useState(filter.searchQuery);
+  const [hasLoadedScanner, setHasLoadedScanner] = useState(false);
   const [pins, setPins] = useState<string[]>(() => {
     try { return sharedPins(JSON.parse(localStorage.getItem('binance_scanner_pins') ?? '[]')); }
     catch { return []; }
@@ -183,6 +185,8 @@ export default function App() {
   const needsLong = activeModule === 'bottoms' || lowColumns.some(p=>['2d','4d','7d','14d','30d','2m','3m','6m'].includes(p));
   const scanMinVolume = activeModule === 'pumps' ? Math.min(filter.minVolumeUSDT, riseBaseMinVolume) : filter.minVolumeUSDT;
   const market = useMarketScanner(activeModule, scanMinVolume, search, activePins, needsLong, scanEnabled, dataEnabled);
+  useEffect(() => { setHasLoadedScanner(false); }, [activeModule]);
+  useEffect(() => { if (!market.loading && (market.coins.length > 0 || market.progress.total > 0)) setHasLoadedScanner(true); }, [market.loading, market.coins.length, market.progress.total]);
   const bstockSymbols=market.stockSymbols;
   const watchedBStocks=useMemo(()=>watchSymbols.filter(s=>bstockSymbols.has(s)),[watchSymbols,bstockSymbols]);
   const watchedCrypto=useMemo(()=>watchSymbols.filter(s=>!bstockSymbols.has(s)),[watchSymbols,bstockSymbols]);
@@ -542,6 +546,16 @@ export default function App() {
   const jumpToMonitor = (panelId: string) => { setMonitorsOpen(true); setTimeout(() => { const target = document.getElementById(panelId); if (!target) return; target.scrollIntoView({ block: 'center' }); target.focus({ preventScroll: true }); }, 80); };
   const rateLimit = market.rateLimit;
   const pauseLabel = `Binance solicita una pausa · reintento en ${formatCountdown(rateLimit.remainingMs ?? 0)}`;
+  const clearViewFilters = useCallback(() => {
+    setPaceFilter('all'); setDirectionFilter('all'); setStateFilter('all'); setDropFilter('all'); setMomentumFilter('all');
+    setOnlyConfirmed(false); setOnlyUnusual(false); setOnlyPinned(false); setOnlyEarly(false); setOnlyRedContext(false);
+  }, []);
+  const initialLoading = market.loading && !hasLoadedScanner;
+  const showPartial = !initialLoading && market.progress.failed > 0;
+  const showStale = !rateLimit.blocked && !!market.error;
+  const showLiveStatus = !initialLoading && !showPartial && !showStale && !rateLimit.blocked;
+  const liveStatus = market.loading ? 'Actualizando datos del escáner.' : `${uniqueMatchCount} coincidencias.`;
+  const staleTitle = market.lastUpdate ? `Última lectura válida hace ${Math.max(1, Math.round((market.now - market.lastUpdate) / 60000))} min` : 'Última lectura válida no disponible';
 
   return <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
     <a href="#resultados" className="skip-link">Saltar a resultados</a>
@@ -582,8 +596,8 @@ export default function App() {
         <BStocksModule watchKind="crypto" title="Mi seguimiento · criptomonedas" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedCrypto} onWatchChange={next=>setWatchSymbols([...new Set([...watchedBStocks,...next])])} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />
       </div>
       {scannerActive && <div id={`module-panel-${activeModule}`} role="tabpanel" aria-labelledby={`module-tab-${activeModule}`}>
-      {rateLimit.blocked && <div role="alert" className="p-3 rounded-xl border border-amber-400/50 bg-amber-400/10 text-amber-100 text-sm">{pauseLabel}. La pausa rige solo esta pesta?a; el worker de reportes mantiene su propio presupuesto independiente. <button disabled className="underline opacity-50 cursor-not-allowed" title="Disponible cuando termine la pausa de Binance">Reintentar</button></div>}
-      {!rateLimit.blocked && market.error && <div role="alert" className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-200 text-sm">{market.error}. Los datos vencidos no generan alertas. <button onClick={market.refresh} disabled={market.loading} className="underline disabled:opacity-50">Reintentar</button></div>}
+      {rateLimit.blocked && <AsyncState variant="limited" title={pauseLabel} detail="La pausa rige solo esta pestaña; el worker de reportes mantiene su propio presupuesto independiente." actionLabel="Reintentar" onAction={() => {}} actionDisabled />}
+      {showStale && <AsyncState variant="stale" title={staleTitle} detail={`${market.error}. Los datos vencidos no generan alertas.`} actionLabel="Reintentar" onAction={market.refresh} actionDisabled={market.loading} />}
       <ScannerToolbar
         module={activeModule}
         filter={filter} setFilter={setFilter}
@@ -617,12 +631,15 @@ export default function App() {
         freezeRows={freezeRows} setFreezeRows={setFreezeRows} rowsHeld={rowsHeld}
         matchCount={uniqueMatchCount} retainedCount={retainedCount} starsOutside={starsOutside} progress={market.progress}
         customRange={<CustomRangeControl value={rangeSelection} onChange={setRangeSelection} status={customRange.status} failed={customRange.counts.failed} onRetry={customRange.retryFailed} />}
+        onClearViewFilters={clearViewFilters}
       />
+      {showPartial && <AsyncState variant="partial" compact progress={{ done: market.progress.done, total: market.progress.total }} errors={market.progress.failed} actionLabel={market.loading ? undefined : 'Reintentar'} onAction={market.loading ? undefined : market.refresh} />}
+      {showLiveStatus && <span className="sr-only" role="status" aria-live="polite">{liveStatus}</span>}
       {notice && market.now - notice.at < 20_000 && <div role="status" data-testid="alert-notice" className={`p-3 rounded-xl border text-sm ${notice.movement ? 'border-sky-500/40 bg-sky-500/10 text-sky-200' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'}`}>{notice.message} <span className="text-xs">Detectada a las {new Date(notice.at).toLocaleTimeString('es-CL')}.</span></div>}
       {activeModule === 'pumps' && <RiseBasesPanel coins={market.coins} search={filter.searchQuery} minVolume={riseBaseMinVolume} onMinVolumeChange={setRiseBaseMinVolume} loading={market.loading || market.progress.done < market.progress.total} onSelect={coin => setSelected(coin.symbol)} />}
-      <div id="resultados" tabIndex={-1} className="min-w-0 space-y-4" onPointerEnter={e => { if (e.pointerType === 'mouse') setPointerInside(true); }} onPointerLeave={() => setPointerInside(false)} onPointerCancel={e => { setPointerInside(false); if (e.pointerType !== 'mouse') setTouchUntil(0); }} onPointerDown={e => { if (e.pointerType !== 'mouse') setTouchUntil(Date.now() + 2000); }} onPointerUp={e => { if (e.pointerType !== 'mouse') setTouchUntil(Date.now() + 1500); }} onFocusCapture={e => { if (e.target.matches(':focus-visible')) setKeyboardInside(true); }} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setKeyboardInside(false); }}>
-      {market.loading ? <div className="p-12 text-center text-slate-400">Conectando con Binance Spot...</div> : <section aria-label="Tabla principal"><ScannerTable rangePeriod={rangePeriod} rowAlerts={rowAlerts} lowColumns={lowColumns} onTogglePin={togglePin} showMetrics={showMetrics} coins={displayed} module={activeModule} metrics={visibleMetrics} primaryMetric={primaryMetric} timeframes={bottom.timeframes} shownBottomTimeframes={columns.bottoms} maxDistance={bottom.distance} now={market.now} onSelect={c => setSelected(c.symbol)} sortBy={sort.sortBy} sortOrder={sort.sortOrder} onSort={onSort} cards={view === 'cards'} /></section>}
-      {!market.loading&&unusualVisible.length>0&&<section aria-label="Inusuales fuera del filtro" className="mt-6 space-y-3"><h2 className="text-lg font-semibold text-violet-300">Inusuales fuera del filtro ? {unusualVisible.length}</h2><p className="text-xs text-slate-400">Subidas y ca?das inusuales que no cumplen el filtro principal. Esta tabla tiene su propio orden. Si una moneda cumple el filtro o la marcas con estrella, aparece en la tabla principal. Las filas sin estrella salen tras 2 min sin cumplir el filtro ni ser inusuales; las marcadas siguen vigiladas en este m?dulo.</p><ScannerTable unusualTable rangePeriod={rangePeriod} rowAlerts={rowAlerts} lowColumns={lowColumns} onTogglePin={togglePin} showMetrics={showMetrics} coins={unusualVisible} module={activeModule} metrics={visibleMetrics} primaryMetric={primaryMetric} timeframes={bottom.timeframes} shownBottomTimeframes={columns.bottoms} maxDistance={bottom.distance} now={market.now} onSelect={c=>setSelected(c.symbol)} sortBy={unusualSort.sortBy} sortOrder={unusualSort.sortOrder} onSort={onUnusualSort} cards={false}/></section>}
+      <div id="resultados" tabIndex={-1} aria-busy={market.loading || undefined} className="min-w-0 space-y-4" onPointerEnter={e => { if (e.pointerType === 'mouse') setPointerInside(true); }} onPointerLeave={() => setPointerInside(false)} onPointerCancel={e => { setPointerInside(false); if (e.pointerType !== 'mouse') setTouchUntil(0); }} onPointerDown={e => { if (e.pointerType !== 'mouse') setTouchUntil(Date.now() + 2000); }} onPointerUp={e => { if (e.pointerType !== 'mouse') setTouchUntil(Date.now() + 1500); }} onFocusCapture={e => { if (e.target.matches(':focus-visible')) setKeyboardInside(true); }} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setKeyboardInside(false); }}>
+      {initialLoading ? <AsyncState variant="initial" title="Verificando pares Spot." detail={market.progress.total > 0 ? `${market.progress.done} de ${market.progress.total} analizados.` : 'Conectando con Binance Spot...'} progress={market.progress.total > 0 ? { done: market.progress.done, total: market.progress.total } : undefined} /> : <section aria-label="Tabla principal"><ScannerTable rangePeriod={rangePeriod} rowAlerts={rowAlerts} lowColumns={lowColumns} onTogglePin={togglePin} showMetrics={showMetrics} coins={displayed} module={activeModule} metrics={visibleMetrics} primaryMetric={primaryMetric} timeframes={bottom.timeframes} shownBottomTimeframes={columns.bottoms} maxDistance={bottom.distance} now={market.now} onSelect={c => setSelected(c.symbol)} sortBy={sort.sortBy} sortOrder={sort.sortOrder} onSort={onSort} cards={view === 'cards'} onClearViewFilters={clearViewFilters} /></section>}
+      {!initialLoading&&unusualVisible.length>0&&<section aria-label="Inusuales fuera del filtro" className="mt-6 space-y-3"><h2 className="text-lg font-semibold text-violet-300">Inusuales fuera del filtro ? {unusualVisible.length}</h2><p className="text-xs text-slate-400">Subidas y ca?das inusuales que no cumplen el filtro principal. Esta tabla tiene su propio orden. Si una moneda cumple el filtro o la marcas con estrella, aparece en la tabla principal. Las filas sin estrella salen tras 2 min sin cumplir el filtro ni ser inusuales; las marcadas siguen vigiladas en este m?dulo.</p><ScannerTable unusualTable onClearViewFilters={clearViewFilters} rangePeriod={rangePeriod} rowAlerts={rowAlerts} lowColumns={lowColumns} onTogglePin={togglePin} showMetrics={showMetrics} coins={unusualVisible} module={activeModule} metrics={visibleMetrics} primaryMetric={primaryMetric} timeframes={bottom.timeframes} shownBottomTimeframes={columns.bottoms} maxDistance={bottom.distance} now={market.now} onSelect={c=>setSelected(c.symbol)} sortBy={unusualSort.sortBy} sortOrder={unusualSort.sortOrder} onSort={onUnusualSort} cards={false}/></section>}
       </div>
       </div>}
     </main>

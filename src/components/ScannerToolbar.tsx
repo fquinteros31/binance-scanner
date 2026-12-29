@@ -17,6 +17,7 @@ import { rangeHours, type RangePeriod } from '../utils/priceRange';
 import type { LowPeriod } from '../utils/rollingLows';
 import { LowColumns } from './LowColumns';
 import { Button } from './ui/Button';
+import { NumberField } from './ui/NumberField';
 
 type BottomConfig = { timeframes: BottomTimeframe[]; distance: number; onlyRecovering: boolean; sortBy: string; sortOrder: 'asc' | 'desc' };
 type PumpConfig = { threshold: number; metrics: DropMetric[]; sortBy: string; sortOrder: 'asc' | 'desc' };
@@ -67,6 +68,7 @@ export type ScannerToolbarProps = {
   freezeRows: boolean; setFreezeRows: (value: boolean) => void; rowsHeld: boolean;
   matchCount: number; retainedCount: number; starsOutside: number; progress: { done: number; total: number; failed: number };
   customRange: React.ReactNode;
+  onClearViewFilters?: () => void;
 };
 
 const dipsMetrics: DropMetric[] = [...intradayMetrics, 'dropFromHigh'];
@@ -117,7 +119,7 @@ export function ScannerToolbar(props: ScannerToolbarProps) {
     onlyConfirmed, setOnlyConfirmed, onlyUnusual, setOnlyUnusual, onlyPinned, setOnlyPinned, confirmedCount, unusualCount,
     pinCount, showMetrics, setShowMetrics, confirmationEnabled, setConfirmationEnabled, weaknessAlerts, setWeaknessAlerts,
     movementEnabled, setMovementEnabled, unusualModes, setUnusualModes, alarms, onToggleAlarm, sort, onSort, onReorderNow,
-    freezeRows, setFreezeRows, rowsHeld, matchCount, retainedCount, starsOutside, progress, customRange,
+    freezeRows, setFreezeRows, rowsHeld, matchCount, retainedCount, starsOutside, progress, customRange, onClearViewFilters,
   } = props;
   type PanelKey = 'filters' | 'columns' | 'alerts';
   const [open, setOpen] = useState<Record<PanelKey, boolean>>({ filters: false, columns: false, alerts: false });
@@ -141,10 +143,11 @@ export function ScannerToolbar(props: ScannerToolbarProps) {
     if (module === 'dips') setFilter(prev => ({ ...prev, selectedMetrics: [metric], dropMetric: metric }));
     else if (module === 'pumps') setPump(prev => ({ ...prev, metrics: [metric] }));
   };
-  const clearViewFilters = () => {
+  const resetViewFilters = () => {
     setPaceFilter('all'); setDirectionFilter('all'); setStateFilter('all'); setDropFilter('all'); setMomentumFilter('all');
     setOnlyConfirmed(false); setOnlyUnusual(false); setOnlyPinned(false); setOnlyEarly(false); setOnlyRedContext(false);
   };
+  const clearViewFilters = onClearViewFilters ?? resetViewFilters;
   const resetModuleCriteria = () => {
     if (module === 'dips') setFilter(prev => ({ ...prev, minDropPercent: -5, selectedMetrics: ['24hChange'], dropMetric: '24hChange', onlyOversold: false, onlyRebounding: false }));
     else if (module === 'pumps') setPump(prev => ({ ...prev, threshold: 5, metrics: ['15mChange', '1hChange', '24hChange'] }));
@@ -277,7 +280,7 @@ export function ScannerToolbar(props: ScannerToolbarProps) {
 
   return (
     <section aria-label="Barra de herramientas del escáner" data-testid="scanner-toolbar" className="min-w-0 space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/80 p-1.5 text-xs sm:space-y-2 sm:p-2">
-      <p className="min-w-0 break-words text-xs text-slate-300" data-testid="toolbar-summary" role="status">{summaryText}</p>
+      <p className="min-w-0 break-words text-xs text-slate-300" data-testid="toolbar-summary">{summaryText}</p>
 
       <div className="flex flex-wrap items-center gap-1.5">
         <div className="relative min-w-0 flex-[1_1_9rem] sm:max-w-56">
@@ -295,12 +298,12 @@ export function ScannerToolbar(props: ScannerToolbarProps) {
         {module === 'dips' && <label className={labelClass}>Caída ≥ <select aria-label="Umbral de caída principal" className={selectClass} value={filter.minDropPercent} onChange={event => setFilter(prev => ({ ...prev, minDropPercent: Number(event.target.value) }))}>{dipsThresholdValues.map(value => <option key={value} value={value}>{Math.abs(value)} %</option>)}</select></label>}
         {module === 'pumps' && <label className={labelClass}>Subida ≥ <select aria-label="Subida mínima principal" className={selectClass} value={pump.threshold} onChange={event => setPump(prev => ({ ...prev, threshold: Number(event.target.value) }))}>{pumpThresholdValues.map(value => <option key={value} value={value}>{value} %</option>)}</select></label>}
         {module === 'bottoms' && <label className={labelClass}>Distancia ≤ <select aria-label="Distancia máxima principal" className={selectClass} value={bottom.distance} onChange={event => setBottom(prev => ({ ...prev, distance: Number(event.target.value) }))}>{bottomDistanceValues.map(value => <option key={value} value={value}>{value === 0 ? 'En el mínimo' : `${value} %`}</option>)}</select></label>}
-        {module === 'opportunities' && <label className={labelClass}>Fuerza ≥ <input aria-label="Fuerza mínima principal" type="number" min={0} max={100} step={5} value={opportunity.minScore} onChange={event => setOpportunity(prev => ({ ...prev, minScore: Math.max(0, Math.min(100, Number(event.target.value) || 0)) }))} className={`${selectClass} w-16`} /> /100</label>}
+        {module === 'opportunities' && <span className={`${labelClass} gap-1.5`}>Fuerza ≥ <NumberField hideLabel label="Fuerza mínima principal" value={opportunity.minScore} onChange={value => setOpportunity(prev => ({ ...prev, minScore: value }))} min={0} max={100} inputClassName="w-16" className="w-16" /> /100</span>}
         {module === 'pace' && <label className={labelClass}>Ritmo ≥ <select aria-label="Ritmo mínimo principal" className={selectClass} value={paceModule.min} onChange={event => setPaceModule(prev => ({ ...prev, min: Number(event.target.value) }))}>{paceMinimumValues.map(value => <option key={value} value={value}>{value} %</option>)}</select></label>}
         {module === 'bottoms' && <label className={labelClass}>Período <select aria-label="Período principal" className={selectClass} value={primaryPeriod} onChange={event => setBottom(prev => ({ ...prev, timeframes: [event.target.value as BottomTimeframe] }))}>{bottomTimeframes.map(tf => <option key={tf} value={tf}>{bottomLabel(tf)}</option>)}</select></label>}
         {(module === 'dips' || module === 'pumps') && <label className={labelClass}>Período <select aria-label="Período principal" className={selectClass} value={primaryPeriod} onChange={event => setPrimaryPeriod(event.target.value as DropMetric)}>{moduleMetricOptions.map(metric => <option key={metric} value={metric}>{metricLabels[metric]}</option>)}</select></label>}
         {module === 'pace' && <span className="text-slate-400">Período <strong className="text-slate-200">5 min</strong></span>}
-        <label className={labelClass}>Vol. ≥ <select id="select-min-volume" aria-label="Volumen 24 h mínimo" className={selectClass} value={filter.minVolumeUSDT} onChange={event => setFilter(prev => ({ ...prev, minVolumeUSDT: Number(event.target.value) }))}>{volumeOptions.map(value => <option key={value} value={value}>{value.toLocaleString('es-CL')} USDT</option>)}</select></label>
+        <label className={labelClass}>Vol. ≥ <select id="select-min-volume" aria-label="Volumen 24 h mínimo" aria-describedby="scanner-volume-help" className={selectClass} value={filter.minVolumeUSDT} onChange={event => setFilter(prev => ({ ...prev, minVolumeUSDT: Number(event.target.value) }))}>{volumeOptions.map(value => <option key={value} value={value}>{value.toLocaleString('es-CL')} USDT</option>)}</select><span id="scanner-volume-help" className="sr-only">Volumen mínimo negociado en las últimas 24 horas, en USDT.</span></label>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {panelButton('filters', 'Filtros', filterCount, <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />)}
           {panelButton('columns', 'Columnas', columnCount)}
@@ -354,12 +357,12 @@ export function ScannerToolbar(props: ScannerToolbarProps) {
           {module === 'bottoms' && <div className="space-y-2">
             <p className="text-slate-400">Coincidir con cualquiera de los períodos seleccionados. Cada período exige historial completo.</p>
             <div role="group" aria-label="Filtrar mínimos de" className="flex flex-wrap gap-1">{bottomTimeframes.map(tf => <button key={tf} type="button" onClick={() => setBottom(prev => ({ ...prev, timeframes: prev.timeframes.includes(tf) ? (prev.timeframes.length > 1 ? prev.timeframes.filter(item => item !== tf) : prev.timeframes) : [...prev.timeframes, tf] }))} aria-pressed={bottom.timeframes.includes(tf)} className={`min-h-8 rounded-lg border px-2 text-xs ${bottom.timeframes.includes(tf) ? 'border-sky-400 bg-sky-500/20 text-sky-100' : 'border-slate-700 text-slate-300'}`}>{bottomLabel(tf)}</button>)}</div>
-            <div className="flex flex-wrap items-center gap-1"><span className="text-slate-400">Distancia máxima:</span>{bottomDistanceValues.map(value => <button key={value} type="button" onClick={() => setBottom(prev => ({ ...prev, distance: value }))} aria-pressed={bottom.distance === value} className={`min-h-8 rounded-lg border px-2 text-xs ${bottom.distance === value ? 'border-sky-400 bg-sky-500/20 text-sky-100' : 'border-slate-700 text-slate-300'}`}>{value === 0 ? 'En el mínimo' : `${value} %`}</button>)}<input aria-label="Distancia máxima personalizada en porcentaje" type="number" min="0" max="100" step="0.1" value={bottom.distance} onChange={event => setBottom(prev => ({ ...prev, distance: Math.max(0, Math.min(100, Number(event.target.value) || 0)) }))} className={`${selectClass} w-20`} /></div>
+            <div className="flex flex-wrap items-center gap-1"><span className="text-slate-400">Distancia máxima:</span>{bottomDistanceValues.map(value => <button key={value} type="button" onClick={() => setBottom(prev => ({ ...prev, distance: value }))} aria-pressed={bottom.distance === value} className={`min-h-8 rounded-lg border px-2 text-xs ${bottom.distance === value ? 'border-sky-400 bg-sky-500/20 text-sky-100' : 'border-slate-700 text-slate-300'}`}>{value === 0 ? 'En el mínimo' : `${value} %`}</button>)}<NumberField hideLabel label="Distancia máxima personalizada en porcentaje" value={bottom.distance} onChange={value => setBottom(prev => ({ ...prev, distance: value }))} min={0} max={100} inputClassName="w-20" className="w-20" /></div>
             <p className="text-slate-500">Distancia = (precio / mínimo − 1) × 100. 14d incluye 14 días UTC contando hoy; los meses son calendario desde las 00:00 UTC e incluyen el día actual. «En el mínimo» exige distancia cero, sin redondear para el filtro.</p>
           </div>}
           {module === 'opportunities' && <div className="space-y-2">
             <div className="flex flex-wrap gap-3 text-xs">{([['confirmed', 'Entradas confirmadas'], ['unusual', 'Movimientos inusuales'], ['strong', 'Fuerza técnica alta']] as const).map(([key, label]) => <label key={key} className="flex items-center gap-1.5"><input type="checkbox" checked={opportunity[key]} onChange={event => setOpportunity(prev => ({ ...prev, [key]: event.target.checked }))} />{label}</label>)}</div>
-            <label className="flex items-center gap-1.5">Fuerza mínima <input aria-label="Fuerza técnica mínima" type="number" min={0} max={100} step={5} value={opportunity.minScore} onChange={event => setOpportunity(prev => ({ ...prev, minScore: Math.max(0, Math.min(100, Number(event.target.value) || 0)) }))} className={`${selectClass} w-16`} /> /100</label>
+            <span className="flex items-center gap-1.5">Fuerza mínima <NumberField hideLabel label="Fuerza técnica mínima" value={opportunity.minScore} onChange={value => setOpportunity(prev => ({ ...prev, minScore: value }))} min={0} max={100} inputClassName="w-16" className="w-16" /> /100</span>
             <p className="text-slate-500">Incluye ambos sentidos, sin exigir un porcentaje de subida o caída. La fuerza alta exige recuperación técnica, debilidad menor de 60 y datos recientes. La dirección aparece en los porcentajes y en Ritmo. Fuerza alta o movimiento inusual no equivalen a entrada confirmada y la fuerza sola no activa una alarma.</p>
           </div>}
           {module === 'pace' && <div className="space-y-2">

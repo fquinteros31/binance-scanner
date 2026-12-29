@@ -123,7 +123,7 @@ export function Dialog({
             {description && <div id={descriptionId} className="mt-1 text-xs text-slate-400">{description}</div>}
             {headerExtra}
           </div>
-          {!hideClose && <button type="button" aria-label={closeLabel} onClick={onClose} className="shrink-0 rounded-lg border border-slate-700 p-1.5 text-slate-300 transition hover:border-amber-300 hover:text-white"><X className="h-4 w-4" aria-hidden="true" /></button>}
+          {!hideClose && <button type="button" aria-label={closeLabel} onClick={onClose} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-slate-700 p-1.5 text-slate-300 transition hover:border-amber-300 hover:text-white"><X className="h-4 w-4" aria-hidden="true" /></button>}
         </header>
         <div className={`min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5 ${bodyClassName}`}>{children}</div>
         {actions && <footer className="shrink-0 border-t border-slate-800 bg-slate-950/80 px-4 py-3 sm:px-5">{actions}</footer>}

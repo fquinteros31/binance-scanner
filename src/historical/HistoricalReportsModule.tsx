@@ -1,6 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { fetchCatalog,initialCatalog } from '../bstocks/catalog';
 import { reportStorage,reportDownloadUrl,ReportStorageError } from './storageClient';
+import { AsyncState } from '../components/ui/AsyncState';
 import { reportProgressDetail,reportStateLabels,type ReportStorageSnapshot } from './storageTypes';
 import { addDays,chileDate,displayDate } from './time';
 import type { HistoricalConfig,HistoricalReportType } from './types';
@@ -21,6 +22,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
   const progressDetail=reportProgressDetail(progress,batch?.state==='running',saved.length);
   const [config,setConfig]=useState<HistoricalConfig>({dayFilters:{bstocks:'weekdays',bstocks_daily:'all',crypto:'all'},types:['bstocks'],periodDays:5,start:addDays(today,-4),end:today,weekends:1,openingStartTime:'10:30',openingEndTime:'10:35',bstocksIntervalSeconds:15,bstocksTimeRanges:[{start:'04:30',end:'18:00'}],allAssets:true,separateBySymbol:false,symbols:defaults,includeBTC:true,includeETH:true});
   const [symbols,setSymbols]=useState(defaults.join(', '));
+  const [retry,setRetry]=useState(0);
   const closeConfirm=()=>{setConfirmOpen(false);pendingSymbols.current=null;pendingBatchId.current=null;requestAnimationFrame(()=>generateRef.current?.focus());};
   useEffect(()=>{if(!active)return;const c=new AbortController();fetchCatalog(c.signal).then(setCatalog).catch(()=>{});return()=>c.abort();},[active]);
   useEffect(()=>{
@@ -35,7 +37,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
     }catch(cause){if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'No se pudo leer la carpeta de reportes');}
     finally{if(!controller.signal.aborted)timer=setTimeout(poll,1500);}};
     void poll();return()=>{controller.abort();clearTimeout(timer);};
-  },[active]);
+  },[active,retry]);
   useEffect(()=>{
     if(!confirmOpen)return;
     backRef.current?.focus();
@@ -135,7 +137,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
       {batch?.state==='running'&&<button type="button" className={button} disabled={cancelling||starting} onClick={cancel}>{cancelling?'Cancelando...':'Cancelar'}</button>}
       <div role="status" className="text-sm text-slate-300">{starting?'Preparando lote...':progress.message}{progressDetail&&` · ${progressDetail}`}</div>
       {progress.total>0&&<progress className="w-full" max={progress.total} value={progress.done}/>}
-      {error&&<p role="alert" className="text-rose-300">{error}</p>}
+      {error&&(error.includes('requiere iniciar')||error.includes('Failed to fetch')||error.includes('No se pudo leer la carpeta')||error.includes('NetworkError')?<AsyncState variant="storage" compact detail={error} onAction={()=>setRetry(value=>value+1)}/>:<p role="alert" className="text-rose-300">{error}</p>)}
       {batch?.error&&<p className="text-amber-300">{batch.error}</p>}
     </div>
     {!!batch?.jobs.length&&<div className="space-y-3" aria-label="Estado de los reportes">

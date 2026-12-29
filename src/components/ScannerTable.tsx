@@ -17,16 +17,17 @@ import { LastDropCell } from './LastDropCell';
 import { LowCell } from './LowColumns';
 import { downloadVisibleTable } from '../utils/tableMarkdown';
 import { TableViewport } from './ui/TableViewport';
+import { AsyncState } from './ui/AsyncState';
 import { unusualCapabilities } from '../utils/unusual';
 import { changeSpan, invalidationMarkup, membership, pinButton, scannerColumns, type ScannerAlert, type ScannerColumnAlign, type ScannerColumnContext } from './scanner/columns';
 
 const moduleLabels: Record<ScannerModule, string> = { dips: 'Caídas', pumps: 'Subidas', bottoms: 'Mínimos', opportunities: 'Oportunidades', pace: 'Ritmos' };
 const alignClass: Record<ScannerColumnAlign, string> = { left: 'text-left', center: 'text-center', right: 'text-right' };
 
-export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAlerts = {}, lowColumns = [], coins, module, metrics, primaryMetric, timeframes, maxDistance, shownBottomTimeframes = timeframes, now, onSelect, sortBy, sortOrder, onSort, cards = false, showMetrics = true, onTogglePin }: {
+export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAlerts = {}, lowColumns = [], coins, module, metrics, primaryMetric, timeframes, maxDistance, shownBottomTimeframes = timeframes, now, onSelect, sortBy, sortOrder, onSort, cards = false, showMetrics = true, onTogglePin, onClearViewFilters }: {
   unusualTable?: boolean; rangePeriod?: RangePeriod; rowAlerts?: Record<string, ScannerAlert>; lowColumns?: LowPeriod[]; coins: ProcessedCoin[]; module: ScannerModule; metrics: DropMetric[]; primaryMetric?: DropMetric; timeframes: BottomTimeframe[]; maxDistance: number; shownBottomTimeframes?: BottomTimeframe[]; now: number;
   onSelect: (coin: ProcessedCoin) => void; sortBy: string; sortOrder: string; onSort: (field: string) => void;
-  cards?: boolean; showMetrics?: boolean; onTogglePin?: (symbol: string) => void;
+  cards?: boolean; showMetrics?: boolean; onTogglePin?: (symbol: string) => void; onClearViewFilters?: () => void;
 }) {
   const tableRef = useRef<HTMLTableElement>(null);
   const [stickyCoinLeft, setStickyCoinLeft] = useState<number | null>(null);
@@ -62,7 +63,7 @@ export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAler
     return () => observer.disconnect();
   }, [columnKey, compact, module, unusualTable, hasTable]);
 
-  if (!coins.length) return <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-12 text-center"><h3 className="font-semibold">Sin coincidencias verificadas</h3><p className="mt-2 text-sm text-slate-400">Revisa los filtros y la cobertura. «Solo confirmadas» oculta las que todavía esperan confirmación.</p></div>;
+  if (!coins.length) return <AsyncState variant="empty" title="Sin coincidencias verificadas" detail="Ningún par cumple estos filtros. Revisa los filtros y la cobertura; «Solo confirmadas» oculta las que todavía esperan confirmación." actionLabel="Quitar filtros de vista" onAction={onClearViewFilters} className="rounded-2xl p-8" />;
 
   if (cards && module !== 'bottoms') return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{coins.map(coin => {
     const alert = rowAlerts[coin.symbol];

@@ -87,7 +87,7 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
       title="Configuración de Alarmas & Notificaciones Push"
       description="Personaliza cómo y cuándo recibir alertas instantáneas en tu dispositivo."
       width="2xl"
-      actions={<div className="flex justify-end"><button type="button" onClick={onClose} className="rounded-xl bg-amber-500 px-6 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-amber-400">Guardar y Continuar</button></div>}
+      actions={<div className="flex justify-end"><button type="button" onClick={onClose} className="min-h-11 rounded-xl bg-amber-500 px-6 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-amber-400">Guardar y Continuar</button></div>}
     >
       <div className="space-y-6">
           {/* SECTION 1: SOUND ALARM SETTINGS */}
