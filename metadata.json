@@ -1,5 +1,5 @@
 {
-  "name": "Binance Spot Scanner | Caídas, Subidas, Mínimos y bStocks",
-  "description": "Escáner directo de Binance en React y Vite, con oportunidades, mínimos y módulo bStocks de rebotes tempranos e informe general para LLM.",
+  "name": "Binance Spot Scanner",
+  "description": "Escáner directo de Binance en React y Vite con cinco módulos, bStocks, Mi seguimiento, Mercados abiertos, Velas grandes y Reportería histórica local.",
   "requestFramePermissions": []
 }

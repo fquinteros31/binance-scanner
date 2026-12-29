@@ -135,7 +135,7 @@ export function OpenMarketsDashboard({active,pins,togglePin,onDeliverAlert}:{act
   useEffect(()=>{bounceAlertStates.current.clear();},[bounceGainPct]);
   useEffect(()=>{secondAbort.current?.abort();secondAbort.current=usActive?new AbortController():null;return()=>{secondAbort.current?.abort();secondAbort.current=null;};},[usActive,start,end,tab]);
   useEffect(()=>()=>{document.title=originalTitle.current;},[]);
-  useEffect(()=>{document.title=active||unread>0?unread>0?`(${unread}) Mercados abiertos`:'Mercados abiertos':originalTitle.current;},[active,unread]);
+  useEffect(()=>{document.title=unread>0?`(${unread}) Mercados abiertos`:originalTitle.current;},[unread]);
 
   const emitAlert=useCallback((record:Omit<AlertRecord,'at'>,withSound=true)=>{
     setAlerts(previous=>[{...record,at:Date.now()},...previous].slice(0,100));setUnread(previous=>previous+1);

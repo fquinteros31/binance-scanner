@@ -1,6 +1,6 @@
 # bStocks: recuperación temprana después de caídas
 
-El módulo mantiene visibles todos los activos del catálogo, con estrellas compartidas. Los otros cuatro módulos conservan sus filtros, fórmulas y presencia de bStocks. Solo analiza el módulo activo; la conexión de precios es compartida. No hay paginación ni scroll interno. Las columnas ordenan automáticamente por sus valores visibles; el puntero pausa las posiciones y se indica esa pausa. Las estrellas conservan visibilidad, pero solo tienen prioridad al ordenar ★.
+El módulo mantiene visibles todos los activos del catálogo, con estrellas compartidas. Los cinco módulos del escáner conservan sus filtros, fórmulas y presencia de bStocks. Solo analiza el módulo activo; la conexión de precios es compartida. No hay paginación ni scroll interno. Las columnas ordenan automáticamente por sus valores visibles; el puntero pausa las posiciones y se indica esa pausa. Las estrellas conservan visibilidad, pero solo tienen prioridad al ordenar ★.
 
 ## Qué mirar
 
@@ -9,7 +9,7 @@ El módulo mantiene visibles todos los activos del catálogo, con estrellas comp
 3. **Plan de rebote:** entrada a vigilar, invalidación y objetivo de referencia. **B/R neto** incluye la comisión por lado indicada. Si es negativo, los costes superan la ganancia hasta ese objetivo; no se oculta el valor.
 4. **Fuerza técnica, ritmo, neto 60s, impulso 3 min e inusuales:** muestran calidad y velocidad por separado. Una caída inusual no equivale a oportunidad de compra. «Priorizar rebotes» lleva los candidatos al principio sin ocultar ninguna moneda.
 
-La tendencia horaria y el VWAP son contexto. No se exige EMA20h > EMA50h para reconocer una recuperación temprana. Los inusuales se calculan en 5m/15m/30m/1h y 2h/4h: ±1% en 5m/15m/30m, ±2% en 1h/2h y ±3% en 4h. Son umbrales solicitados para este módulo y distinguen el contexto previo de las caídas.
+La tendencia horaria y el VWAP son contexto. No se exige EMA20h > EMA50h para reconocer una recuperación temprana. Los inusuales de bStocks se calculan en 5m, 15m, 30m y 1h frente a una referencia de 24 h en velas cerradas de 5m, con piso de 2 % y umbral estadístico; no calcula 1m ni 2h/4h. Mi seguimiento declara sus propias ventanas según el perfil (1m/5m/15m/30m/1h en bStocks y añade 2h en cripto), y las etiquetas y alertas usan la misma tabla `unusualCapabilities`.
 
 **Mostrar timeframes** permite elegir 5m, 15m, 30m, 1h, 2h, 4h, 8h, 12h, 24h, 4d, 7d, 14d, desde máximo24h y desde mínimo24h. La selección afecta solo las columnas, colocadas al lado de la moneda. No filtra los activos ni detiene sus cálculos. Los porcentajes son aproximados, con resolución de 5m; los períodos de días usan resolución de 1h.
 
@@ -38,7 +38,7 @@ El precio es del token en USDT, no de la acción. El multiplicador requiere revi
 - [Producto bStocks](https://www.binance.com/en/academy/articles/what-are-bstocks-a-guide-to-tokenized-stocks-on-binance).
 - [Calendario NYSE](https://www.nyse.com/trade/hours-calendars), verificado el 14-09-2026, con feriados y cierres anticipados de 2026–2028. `America/New_York` resuelve el horario de verano. No detecta suspensiones individuales ni cierres extraordinarios.
 
-React/Vite directo desde el navegador, sin backend propio ni claves. Dos trabajadores de análisis, caché de velas y máximo global de cuatro consultas simultáneas. El libro se consulta cada 10s; los activos renuevan análisis desde 60s entre consultas y cada ciclo espera 30s al terminar. Se conservan los últimos valores al fallar una renovación, pero datos antiguos no habilitan una entrada. Las señales técnicas de este módulo no generan alarmas automáticas; los precios objetivo manuales sí activan el aviso global al cruzarse.
+React/Vite directo desde el navegador, sin backend propio ni claves. Dos trabajadores de análisis, caché de velas y máximo global de cuatro consultas simultáneas. El libro se consulta cada 10s; los activos renuevan análisis desde 60s entre consultas y cada ciclo espera 30s al terminar. Se conservan los últimos valores al fallar una renovación, pero datos antiguos no habilitan una entrada. Los avisos de bStocks y Mi seguimiento (movimiento inusual/debilidad y caídas o subidas rápidas) pasan por el emisor central, respetan silencio global, sonido y notificaciones, y quedan en el historial unificado con su estado de entrega. El precio objetivo manual (J01) no está conectado en esta versión.
 
 
 ## Índices, mínimos e inusuales (septiembre de 2026)
