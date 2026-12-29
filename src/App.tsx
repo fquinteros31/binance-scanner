@@ -12,7 +12,6 @@ import { tradeJournal } from './utils/tradeJournal';
 import { SignalResults } from './components/TradeInsights';
 import { LowColumns, useLowColumns } from './components/LowColumns';
 import { columnSettings, type ColumnSettings } from './utils/columnSettings';
-import { BStocksModule } from './bstocks/BStocksModule';
 import { formatPrice } from './utils/binance';
 import type { DropKind } from './utils/dropContext';
 import { sharedPins } from './utils/pins';
@@ -47,13 +46,8 @@ import { ModuleSelector } from './components/ModuleSelector';
 import { ScannerTable } from './components/ScannerTable';
 import { StickyTableHeaders } from './components/StickyTableHeaders';
 import { ScannerToolbar } from './components/ScannerToolbar';
-import { CoinDetailModal } from './components/CoinDetailModal';
-import { AlertSettingsModal } from './components/AlertSettingsModal';
-import { AlertHistoryDrawer } from './components/AlertHistoryDrawer';
-import { OrderSimulatorModal, type SimulatorSnapshot } from './components/OrderSimulatorModal';
-import { LargeCandlesModule } from './largeCandles/LargeCandlesModule';
-import { HistoricalReportsModule } from './historical/HistoricalReportsModule';
-import { OpenMarketsDashboard, type OpenMarketsAlertRequest, type OpenMarketsAlertResult } from './openMarkets/OpenMarketsDashboard';
+import type { SimulatorSnapshot } from './components/OrderSimulatorModal';
+import type { OpenMarketsAlertRequest, OpenMarketsAlertResult } from './openMarkets/OpenMarketsDashboard';
 import { RapidDropMonitor,type RapidDropEvent } from './utils/rapidDrop';
 import { RapidDropPanel,type RapidDropConfig } from './components/RapidDropPanel';
 import { LowBreakPanel } from './components/LowBreakPanel';
@@ -76,7 +70,15 @@ import { useRapidMonitors } from './hooks/useRapidMonitors';
 import { useScannerAlerts, type AlertNotice, type RowAlert } from './hooks/useScannerAlerts';
 import type { AlertDeliveryRequest, DeliverAlert } from './hooks/alertEmitter';
 import { ScannerWorkspace } from './components/scanner/ScannerWorkspace';
-import { AppDialogs } from './components/AppDialogs';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { lazy, Suspense } from 'react';
+
+const LargeCandlesModule = lazy(() => import('./largeCandles/LargeCandlesModule').then(m => ({ default: m.LargeCandlesModule })));
+const HistoricalReportsModule = lazy(() => import('./historical/HistoricalReportsModule').then(m => ({ default: m.HistoricalReportsModule })));
+const OpenMarketsDashboard = lazy(() => import('./openMarkets/OpenMarketsDashboard').then(m => ({ default: m.OpenMarketsDashboard })));
+const BStocksModule = lazy(() => import('./bstocks/BStocksModule').then(m => ({ default: m.BStocksModule })));
+const AppDialogs = lazy(() => import('./components/AppDialogs').then(m => ({ default: m.AppDialogs })));
+function LoadingView({ label }: { label: string }) { return <div role="status" className="rounded-xl border border-slate-700 bg-slate-900/70 p-3 text-xs text-slate-300">{label}</div>; }
 
 export default function App() {
   const [targetNotice, setTargetNotice] = useState<{ text: string; at: number } | null>(null);
@@ -88,6 +90,9 @@ export default function App() {
   const [rowAlerts,setRowAlerts]=useState<Record<string,RowAlert>>({});
   const [destination, setDestination] = useState<Destination>(initialScreen);
   const [lastScannerModule, setLastScannerModule] = useState<ScannerModule>(initialScannerModule);
+  const [visited, setVisited] = useState<Set<Destination['kind']>>(() => new Set([initialScreen.kind]));
+  const [dialogsVisited, setDialogsVisited] = useState(false);
+  useEffect(() => { setVisited(previous => previous.has(destination.kind) ? previous : new Set(previous).add(destination.kind)); }, [destination.kind]);
   const navigate = useCallback((next: Destination) => {
     if (next.kind === 'scanner') setLastScannerModule(next.module);
     setDestination(next);
@@ -130,6 +135,7 @@ export default function App() {
   const [onlyUnusual, setOnlyUnusual] = useState(false);
   const [showMetrics, setShowMetrics] = useState(true);
   const [notice, setNotice] = useState<AlertNotice | null>(null);
+  useEffect(() => { if (selected || settingsOpen || historyOpen || plannerOpen) setDialogsVisited(true); }, [selected, settingsOpen, historyOpen, plannerOpen]);
   const activePins = pins;
   const togglePin = (symbol: string) => setPins(p => p.includes(symbol) ? p.filter(s => s !== symbol) : [...p, symbol]);
   useEffect(() => { setOnlyConfirmed(false); setOnlyPinned(false); setOnlyUnusual(false); setOnlyRedContext(false); setPaceFilter('all'); setDirectionFilter('all'); setStateFilter('all'); setDropFilter('all'); setMomentumFilter('all'); setPointerInside(false); setKeyboardInside(false); setTouchUntil(0); setNotice(null); }, [activeModule]);
@@ -370,14 +376,11 @@ export default function App() {
       </div>
       {!reportsActive&&!marketsActive&&<SignalResults />}
       {targetNotice && <div role="status" className="rounded-xl border border-amber-400/50 bg-amber-400/10 p-3 text-sm text-amber-200">{targetNotice.text} · {new Date(targetNotice.at).toLocaleTimeString('es-CL')}<button className="ml-3 underline" onClick={() => setTargetNotice(null)}>Cerrar aviso</button></div>}
-      <div id="module-panel-reports" role="tabpanel" aria-labelledby="module-tab-reports" hidden={!reportsPageActive}><HistoricalReportsModule active={reportsPageActive}/></div>
-      <div id="module-panel-largeCandles" role="tabpanel" aria-labelledby="module-tab-largeCandles" hidden={!largeCandlesActive}><LargeCandlesModule active={largeCandlesActive}/></div>
-      <div id="module-panel-markets" role="tabpanel" aria-labelledby="module-tab-markets" hidden={!marketsActive}><OpenMarketsDashboard active={marketsActive} pins={pins} togglePin={togglePin} onDeliverAlert={deliverOpenMarketsAlert}/></div>
-      <div id="module-panel-bstocks" role="tabpanel" aria-labelledby="module-tab-bstocks" hidden={!bstocksActive}><BStocksModule rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} active={bstocksActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} /></div>
-      <div id="module-panel-watch" role="tabpanel" aria-labelledby="module-tab-watch" hidden={!watchActive}>
-        <BStocksModule watchKind="stocks" title="Mi seguimiento · bStocks" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedBStocks} onWatchChange={next=>setWatchSymbols(mergeWatchList(watchedCrypto,next))} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />
-        <BStocksModule watchKind="crypto" title="Mi seguimiento · criptomonedas" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedCrypto} onWatchChange={next=>setWatchSymbols(mergeWatchList(watchedBStocks,next))} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />
-      </div>
+      {visited.has('reports') && <div id="module-panel-reports" role="tabpanel" aria-labelledby="module-tab-reports" hidden={!reportsPageActive}><ErrorBoundary resetKey={reportsPageActive} label="Reportería histórica"><Suspense fallback={<LoadingView label="Cargando reportería histórica…" />}><HistoricalReportsModule active={reportsPageActive} /></Suspense></ErrorBoundary></div>}
+      {visited.has('largeCandles') && <div id="module-panel-largeCandles" role="tabpanel" aria-labelledby="module-tab-largeCandles" hidden={!largeCandlesActive}><ErrorBoundary resetKey={largeCandlesActive} label="Velas grandes"><Suspense fallback={<LoadingView label="Cargando Velas grandes…" />}><LargeCandlesModule active={largeCandlesActive} /></Suspense></ErrorBoundary></div>}
+      {visited.has('markets') && <div id="module-panel-markets" role="tabpanel" aria-labelledby="module-tab-markets" hidden={!marketsActive}><ErrorBoundary resetKey={marketsActive} label="Mercados abiertos"><Suspense fallback={<LoadingView label="Cargando Mercados abiertos…" />}><OpenMarketsDashboard active={marketsActive} pins={pins} togglePin={togglePin} onDeliverAlert={deliverOpenMarketsAlert} /></Suspense></ErrorBoundary></div>}
+      {visited.has('bstocks') && <div id="module-panel-bstocks" role="tabpanel" aria-labelledby="module-tab-bstocks" hidden={!bstocksActive}><ErrorBoundary resetKey={bstocksActive} label="bStocks"><Suspense fallback={<LoadingView label="Cargando bStocks…" />}><BStocksModule rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} active={bstocksActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} /></Suspense></ErrorBoundary></div>}
+      {visited.has('watch') && <div id="module-panel-watch" role="tabpanel" aria-labelledby="module-tab-watch" hidden={!watchActive}><ErrorBoundary resetKey={watchActive} label="Mi seguimiento"><Suspense fallback={<LoadingView label="Cargando Mi seguimiento…" />}><BStocksModule watchKind="stocks" title="Mi seguimiento · bStocks" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedBStocks} onWatchChange={next=>setWatchSymbols(mergeWatchList(watchedCrypto,next))} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} /><BStocksModule watchKind="crypto" title="Mi seguimiento · criptomonedas" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedCrypto} onWatchChange={next=>setWatchSymbols(mergeWatchList(watchedBStocks,next))} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} /></Suspense></ErrorBoundary></div>}
       {scannerActive && <ScannerWorkspace
         activeModule={activeModule} market={market} hasLoadedScanner={hasLoadedScanner} notice={notice}
         toolbar={{
@@ -402,7 +405,7 @@ export default function App() {
       />}
     </main>
     <StickyTableHeaders />
-    <AppDialogs
+    {dialogsVisited && <ErrorBoundary resetKey={dialogsVisited} label="diálogos"><Suspense fallback={null}><AppDialogs
       activeModule={activeModule} timeframes={bottom.timeframes} selectedCoin={selectedCoin} selectedWhy={selectedWhy}
       onSimulate={snapshot => { setSimulatorSnapshot(snapshot); setPlannerOpen(true); }} onCloseDetail={() => setSelected(null)}
       settingsOpen={settingsOpen} onCloseSettings={() => setSettingsOpen(false)} sound={sound} setSound={setSound}
@@ -410,6 +413,6 @@ export default function App() {
       historyOpen={historyOpen} onCloseHistory={() => setHistoryOpen(false)} alerts={history} currentCoins={market.coins}
       onClearHistory={() => { setHistory([]); setHistoryUnread(0); historyRef.current = []; }} onSelectCoin={c => setSelected(c.symbol)}
       plannerOpen={plannerOpen} onClosePlanner={() => setPlannerOpen(false)} simulatorSnapshot={simulatorSnapshot} simulatorLiveQuote={simulatorLiveQuote}
-    />
+    /></Suspense></ErrorBoundary>}
   </div>;
 }
