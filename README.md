@@ -20,13 +20,19 @@ Node.js 22 o posterior se usa solo como herramienta para Vite y las pruebas; no 
 | `npm run build` | genera únicamente archivos estáticos en `dist/` |
 | `npm run preview` | `http://localhost:3003` después de `npm run build`; sirve `dist/` con Vite preview y API local de reportes |
 | `npm run test:ui` | Playwright en `http://localhost:3000` con `--strictPort` y `SCANNER_UI_TEST=1`, sin plugin de disco real; usa Chrome instalado e intercepta las peticiones a Binance |
+| `npm run check` | typecheck normal y estricto, suite Node y build, propagando el primer fallo |
+| `npm run test:ui:quick` | subconjunto rápido de Playwright (carga diferida, sondeo de reportes y caché persistente) |
+| `npm run test:ui:full` | suite Playwright completa con salida aislada por ejecución |
+| `npm run test:ui:cross` | perfil opcional Firefox/WebKit; se omite cada navegador no instalado y Chrome sigue siendo la referencia obligatoria |
 | Publicar `dist/` | en un alojamiento estático; no incluye servidor de reportes |
 
 Los hosts quedan ligados a `localhost` por defecto (no se expone la red local). Si se necesita acceso remoto o AI Studio, hay que definir un modo explícito; no se activa implícitamente.
 
-Comprobaciones: `npm run lint` (TypeScript), `npm test` (suite Node), `npm run build` y `npm run test:ui`. Los comandos admiten carpetas de Windows cuyo nombre contenga `&`.
+Comprobaciones: `npm run check` (typecheck, perfil estricto, suite Node y build), `npm test`, `npm run build`, `npm run test:ui` y `npm run test:ui:full`. `npm run lint` y `npm run typecheck` ejecutan el mismo `tsc --noEmit`; `npm run typecheck:strict` usa el perfil de utilidades y fronteras. Los comandos admiten carpetas de Windows cuyo nombre contenga `&` y no concatenan rutas interpretables por el shell.
 
-`npm run build` genera solo `dist/`. En una publicación estática todas las vistas funcionan, pero guardar lotes de Reportería histórica en carpeta requiere el servidor local (`npm run dev`, `npm start` o `npm run preview`); la interfaz muestra «El servidor local de reportes no está disponible» y «El guardado en carpeta requiere iniciar esta aplicación con npm run dev, npm start o npm run preview», con la acción «Ver instrucciones y comprobar de nuevo». No existe un ZIP de entrega generado por este repositorio ni un paquete descargable que se prometa como tal.
+Las ejecuciones de `test:ui:quick`, `test:ui:full` y `test:ui:cross` guardan sus artefactos y trazas en `test-results/ui-runs/<marca>-<modo>/` con un `run-metadata.json` (Node, Chrome, duración, código de salida, tamaño de trazas y caso de cada prueba), sin pisar ejecuciones anteriores. La suite Playwright obligatoria usa Chrome instalado y respuestas simuladas; no depende de servicios reales. El perfil Firefox/WebKit es opcional y solo se ejecuta si esos navegadores están instalados. `npm ci` instala el conjunto completo para desarrollo y build; `vite`, `@vitejs/plugin-react` y `@tailwindcss/vite` quedan en `devDependencies`, de modo que `npm ci --omit=dev` solo deja las dependencias de ejecución del bundle estático.
+
+`npm run build` genera solo `dist/`. En una publicación estática todas las vistas funcionan, pero guardar lotes de Reportería histórica en carpeta requiere el servidor local (`npm run dev`, `npm start` o `npm run preview`); la interfaz muestra «El servidor local de reportes no está disponible», «Guardar en carpeta requiere el servidor local. Inicia la aplicación con npm run dev, npm start o npm run preview.» y la acción «Volver a comprobar». No existe un ZIP de entrega generado por este repositorio ni un paquete descargable que se prometa como tal.
 
 ## Destinos, pantalla inicial y K4
 
