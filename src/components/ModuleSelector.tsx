@@ -83,7 +83,7 @@ export function ModuleSelector({ destination, lastScannerModule, onNavigate, cou
   </Button>;
   return <div className="min-w-0 space-y-2" data-testid="module-selector">
     <div className={`flex min-w-0 items-center gap-2 ${mobile && !openMenu ? 'rounded-xl border border-slate-800 bg-slate-900/60 p-2' : 'flex-wrap'}`}>
-      <div ref={stripRef} id="scanner-tab-list" role="tablist" aria-label="Módulos del escáner" className={`min-w-0 flex-1 ${mobile && !openMenu ? 'flex overflow-x-auto' : openMenu ? 'grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5' : 'flex overflow-x-auto pb-1'}`}>
+      <div ref={stripRef} id="scanner-tab-list" role="tablist" aria-label="Módulos del escáner" className={`relative min-w-0 flex-1 ${mobile && !openMenu ? 'flex overflow-x-auto' : openMenu ? 'grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5' : 'flex overflow-x-auto pb-1'}`}>
         {items.map((item, index) => {
           const selected = selectedOf(item);
           const hidden = mobile && !openMenu && !selected;
@@ -104,7 +104,7 @@ export function ModuleSelector({ destination, lastScannerModule, onNavigate, cou
             className={`flex min-h-11 shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${selected ? 'border-amber-400/70 bg-slate-800 text-amber-200' : 'border-transparent text-slate-300 hover:border-slate-700 hover:bg-slate-900'} ${mobile && openMenu ? 'w-full' : ''}`}
           >
             {Icon && <Icon className={`h-4 w-4 shrink-0 ${color ?? ''}`} />}
-            <span className="flex-1 whitespace-nowrap font-medium">{item.title}</span>
+            <strong className="flex-1 whitespace-nowrap font-medium">{item.title}</strong>
             <span className="sr-only"> {item.subtitle}</span>
             {selected && scannerActive && item.scanner === activeModule && <span className="rounded-full bg-amber-400/15 px-1.5 text-xs text-amber-200">{count}</span>}
           </button>;

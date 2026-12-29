@@ -9,6 +9,14 @@ export async function openMonitors(page: Page): Promise<void> {
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
+export async function openScannerPanel(page: Page, name: 'Filtros' | 'Columnas' | 'Alertas'): Promise<Locator> {
+  const toolbar = page.getByTestId('scanner-toolbar');
+  const toggle = toolbar.getByRole('button', { name: new RegExp(`^${name}( \\(\\d+\\))?$`) });
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  return page.locator(`#scanner-panel-${name.toLowerCase()}`);
+}
+
 export async function openModule(page: Page, name: string): Promise<Locator> {
   const modules = page.getByRole('tablist', { name: 'Módulos del escáner' });
   const tab = modules.getByRole('tab', { name: new RegExp(`^${escapeRegExp(name)}`) });

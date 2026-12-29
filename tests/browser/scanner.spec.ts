@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fixture, observeAudio, fixtureDiagnostics, audioDeliveries, isolateRapidAlerts } from './fixtures/scanner';
-import { openModule, openMonitors } from './fixtures/navigation';
+import { openModule, openMonitors, openScannerPanel } from './fixtures/navigation';
 
 type MinuteShape = { open: number; high: number; low: number; close: number };
 const FAST_UP_MINUTE: MinuteShape = { open: 100, high: 100.8, low: 99.8, close: 100.4 };
@@ -429,6 +429,7 @@ test('custom-date seconds mode loads 1s candles and shares sortable stars with o
 test('rolling low selections appear in every scanner and recent rebound stays at the end',async({page})=>{
   await fixture(page);await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
   await page.getByRole('button',{name:'Seguir AAA',exact:true}).click();
+  await openScannerPanel(page, 'Columnas');
   await page.getByRole('group',{name:'Distancias a mínimos visibles'}).getByRole('checkbox',{name:'30m',exact:true}).check();
   for(const name of [/^Caídas/,/^Subidas/,/Mínimos/,/Oportunidades/]){
     await page.getByRole('tab',{name}).click();
@@ -442,6 +443,7 @@ test('rolling low selections appear in every scanner and recent rebound stays at
 
 test('each scanner module keeps its own rebound weakness alert switch',async({page})=>{
   await fixture(page);await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
+  await openScannerPanel(page, 'Alertas');
   const weakness=page.getByRole('checkbox',{name:'Avisar «rebote pierde fuerza»'});
   await expect(weakness).toBeChecked();
   await weakness.uncheck();
@@ -452,6 +454,7 @@ test('each scanner module keeps its own rebound weakness alert switch',async({pa
   await page.getByRole('tab',{name:/^Caídas/}).click();
   await expect(weakness).not.toBeChecked();
   await page.reload();await page.getByRole('tab',{name:/^Caídas/}).click();
+  await openScannerPanel(page, 'Alertas');
   await expect(weakness).not.toBeChecked();
 });
 
@@ -507,6 +510,7 @@ test('all three modules run through direct Binance requests with no own API', as
   await expect(page.locator('[data-metric="24hChange"]')).toHaveCount(1);
   await expect(page.locator('[data-metric="15mChange"]')).toHaveCount(0);
   await expect(page.getByRole('table').getByText(/^\d+\/100 fuerza técnica/)).toBeVisible();
+  await openScannerPanel(page, 'Columnas');
   await page.getByRole('button', { name: 'Vista compacta', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: /^Fuerza técnica/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Ver métricas', exact: true }).click();
@@ -521,6 +525,7 @@ test('all three modules run through direct Binance requests with no own API', as
   for (const asset of ['U', 'USDC', 'EUR', 'BTTC', 'XUSD', 'BFUSD', 'KGST']) await expect(page.getByRole('button', { name: asset, exact: true })).toHaveCount(0);
   expect(calls.some(url => ['UUSDT', 'USDCUSDT', 'EURUSDT', 'BTTCUSDT', 'XUSDUSDT', 'BFUSDUSDT', 'KGSTUSDT'].includes(url.searchParams.get('symbol') ?? ''))).toBe(false);
   await expect(page.getByText('Historial insuficiente (110 días)')).toHaveCount(2);
+  await openScannerPanel(page, 'Filtros');
   await page.getByRole('button', { name: 'En el mínimo', exact: true }).click();
   await expect(page.getByRole('button', { name: 'CCC', exact: true })).toHaveCount(0);
   await page.getByLabel('Solo recuperación con confirmación intradía y diaria').check();
@@ -646,7 +651,8 @@ test('confirmed-only view and distinct confirmation history work for a watched c
   await expect(page.getByTestId('decision')).toHaveAttribute('data-state', 'invalidated');
   expect(await page.evaluate(() => (window as any).__alarmOscillators)).toBe(0);
   await page.getByRole('button', { name: 'Seguir AAA', exact: true }).click();
-  await page.getByRole('button', { name: /Solo confirmadas/ }).click();
+  await openScannerPanel(page, 'Filtros');
+  await page.getByRole('button', { name: /^Solo confirmadas/ }).click();
   await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
   await page.clock.fastForward(1); await update('101.5', '-4');
   await expect(page.getByTestId('decision')).toHaveAttribute('data-state', 'confirmed');
@@ -669,7 +675,8 @@ test('confirmed-only view and distinct confirmation history work for a watched c
   await page.clock.fastForward(2000);
   await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
   await page.clock.fastForward(1); await update('100', '-4');
-  await page.getByRole('button', { name: /Solo confirmadas/ }).click();
+  await openScannerPanel(page, 'Filtros');
+  await page.getByRole('button', { name: /^Solo confirmadas/ }).click();
   await expect(page.getByTestId('decision')).not.toHaveAttribute('data-state', 'confirmed');
   expect(errors).toEqual([]);
 });
@@ -711,7 +718,7 @@ for (const enabled of [true, false]) test(`weak new matches stay silent; movemen
   const row = page.getByRole('region', { name: 'Tabla principal' }).locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) });
   const pace = row.getByTestId('pace');
   await expect(page.getByTestId('decision')).toHaveAttribute('data-state', 'waiting');
-  if (!enabled) await page.getByLabel('Avisar movimiento rápido').uncheck();
+  if (!enabled) { await openScannerPanel(page, 'Alertas'); await page.getByLabel('Avisar movimiento rápido').uncheck(); }
   await expect(pace).toContainText('Ritmo · minuto cerrado');
   await expect(pace).toContainText('2.02%');
   for (let i = 0; i < 7; i++) {
@@ -769,6 +776,7 @@ for (const scenario of [
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
   const main = page.getByRole('region', { name: 'Tabla principal', exact: true });
   await expect(main.getByTestId('unusual')).toHaveAttribute('data-active', 'false', { timeout: 20000 });
+  await openScannerPanel(page, 'Alertas');
   if (!scenario.enabled) await page.getByRole('combobox', { name: 'Dirección de avisos inusuales' }).selectOption('off');
   await page.getByLabel('Avisar movimiento rápido').uncheck();
   await update(scenario.price, scenario.change);
@@ -779,6 +787,7 @@ for (const scenario of [
   for (const period of ['5m:', '15m:', '30m:', '1h:']) await expect(unusualRegion.getByTestId('unusual')).toContainText(period);
   await expect(page.getByTestId('decision')).not.toHaveAttribute('data-state', 'confirmed');
   if (scenario.direction === 'Subida') await expect(page.getByText('Inusual · fuera del filtro', { exact: true })).toBeVisible();
+  await openScannerPanel(page, 'Filtros');
   await page.getByRole('button', { name: 'Solo inusuales (1)', exact: true }).click();
   await expect(page.locator('tbody tr')).toHaveCount(1);
   expect(await audioDeliveries(page)).toBe(0);
@@ -868,15 +877,18 @@ test('last valid values survive an interrupted feed; manual filters remove only 
   await expect(pace).toContainText('Neto: +0.40%');
   await expect(row.getByTestId('decision')).toHaveAttribute('data-state', 'waiting');
   await expect(row.getByTestId('last-reading')).toBeVisible();
+  await openScannerPanel(page, 'Filtros');
   await page.getByLabel('Filtrar velocidad').selectOption('slow');
   await expect(row).toBeVisible();
   await page.getByRole('button', { name: 'Dejar de seguir AAA', exact: true }).click();
   await expect(row).toHaveCount(0);
   await page.clock.fastForward(1); await update('100', '-8');
   await page.clock.fastForward(10_000);
+  await openScannerPanel(page, 'Filtros');
   await page.getByLabel('Filtrar velocidad').selectOption('all');
   await expect(row).toBeVisible();
   await expect(row.getByTestId('arrival-number')).toHaveText('1');
+  await openScannerPanel(page, 'Filtros');
   await page.getByLabel('Filtrar velocidad').selectOption('slow');
   await expect(row).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -906,6 +918,7 @@ test('speed and direction filters retain changing rows, and missing starred pace
     await expect.poll(names).toEqual(['AAA', 'CCC']);
     await page.mouse.move(0, 0);
   }
+  await openScannerPanel(page, 'Filtros');
   await page.getByLabel('Filtrar velocidad').selectOption('fast');
   await page.getByLabel('Filtrar dirección').selectOption('up');
   await page.mouse.move(0, 0);
@@ -944,6 +957,7 @@ test('early sustained rise shows momentum in table, compact mode and cards witho
   await header.getByRole('button').click();
   await expect(header).toHaveAttribute('aria-sort', 'descending');
   await expect(row.getByTestId('momentum')).toHaveAttribute('data-stage', 'early');
+  await openScannerPanel(page, 'Columnas');
   await page.getByRole('button', { name: 'Vista compacta', exact: true }).click();
   await expect(main.getByRole('columnheader', { name: /^Impulso/ })).toHaveCount(0);
   await expect(main.getByTestId('momentum')).toHaveCount(0);
@@ -963,7 +977,9 @@ test('five-minute columns and recent rebound work across all modules without ext
   const { update, calls, errors } = await fixture(page, { live: true });
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
   await page.getByRole('button', { name: 'Seguir AAA', exact: true }).click();
+  await openScannerPanel(page, 'Filtros');
   await page.locator('#btn-metric-5m').click();
+  await openScannerPanel(page, 'Columnas');
   await page.getByRole('region', { name: 'Mostrar columnas' }).getByRole('button', { name: '5 min', exact: true }).click();
   await expect(page.locator('[data-metric="5mChange"]')).toHaveText('0.00%');
   await expect(page.getByTestId('recent-low')).toContainText('99.00');
@@ -974,7 +990,8 @@ test('five-minute columns and recent rebound work across all modules without ext
   await expect(page.locator('[data-metric="5mChange"]')).toHaveText('-5.50%');
   for (const name of [/^Subidas /, /Mínimos/, /Oportunidades/]) {
     await page.getByRole('tab', { name }).click();
-    await page.getByRole('region', { name: 'Mostrar columnas' }).getByRole('button', { name: '5 min', exact: true }).click();
+    await openScannerPanel(page, 'Columnas');
+  await page.getByRole('region', { name: 'Mostrar columnas' }).getByRole('button', { name: '5 min', exact: true }).click();
     const row = page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'AAA', exact: true }) });
     await expect(row.locator('[data-metric="5mChange"]')).toHaveText('-5.50%');
     await expect(row.getByTestId('recent-low')).toContainText('+5.00%');
@@ -1018,6 +1035,8 @@ test('bottoms supports shorter lows, configurable ranges and persists both selec
   const {errors}=await fixture(page);
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
   await page.getByRole('tab',{name:/Mínimos/}).click();
+  await openScannerPanel(page, 'Filtros');
+  await openScannerPanel(page, 'Columnas');
   const filters=page.getByRole('group',{name:'Filtrar mínimos de',exact:true});
   const columns=page.getByRole('group',{name:'Columnas de mínimos',exact:true});
   for(const period of ['14d','1M','2M']){
@@ -1038,6 +1057,8 @@ test('bottoms supports shorter lows, configurable ranges and persists both selec
   await expect(row).toContainText('2.02% de amplitud');
   await page.reload();await page.getByRole('tab',{name:/^Caídas/}).click();
   await page.getByRole('tab',{name:/Mínimos/}).click();
+  await openScannerPanel(page, 'Filtros');
+  await openScannerPanel(page, 'Columnas');
   await expect(range).toHaveValue('2d');
   for(const period of ['14d','1M','2M']){
     await expect(filters.getByRole('button',{name:period,exact:true})).toHaveAttribute('aria-pressed','true');
@@ -1049,6 +1070,7 @@ test('bottoms supports shorter lows, configurable ranges and persists both selec
 test('display periods do not change filters and four/fourteen days work including bottoms', async ({ page }) => {
   const { errors, calls } = await fixture(page);
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
+  await openScannerPanel(page, 'Columnas');
   const columns = page.getByRole('region', { name: 'Mostrar columnas' });
   const aaa = page.getByRole('button', { name: 'AAA', exact: true });
   await expect(aaa).toBeVisible();
@@ -1067,7 +1089,8 @@ test('display periods do not change filters and four/fourteen days work includin
   await expect(row.locator('[data-metric="14dChange"]')).toHaveText('0.00%');
   await columns.getByRole('button', { name: '12 meses', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: /^Mínimo 12M/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '12 meses', exact: true }).first()).toHaveAttribute('aria-pressed', 'true');
+  await openScannerPanel(page, 'Filtros');
+  await expect(page.getByRole('group', { name: 'Filtrar mínimos de', exact: true }).getByRole('button', { name: '12 meses', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.reload();await page.getByRole('tab',{name:/^Caídas/}).click();
   await expect(page.locator('[data-metric="4dChange"]')).toHaveCount(1);
   await expect(page.locator('[data-metric="24hChange"]')).toHaveCount(0);
@@ -1085,8 +1108,10 @@ for (const scenario of [
   await expect(page.getByRole('table').getByTestId('unusual')).toContainText('Ver cambios y umbrales');
   await update('90', '-10');
   await expect(page.getByTestId('drop-context').first()).toContainText(scenario.label);
+  await openScannerPanel(page, 'Filtros');
   await page.getByLabel('Filtrar contexto de caída').selectOption(scenario.filter);
   await expect(page.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
+  await openScannerPanel(page, 'Filtros');
   await page.getByLabel('Filtrar contexto de caída').selectOption('unknown');
   await expect(page.getByRole('button', { name: 'AAA', exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { fixture } from './fixtures/scanner';
-import { openModule } from './fixtures/navigation';
+import { openModule, openScannerPanel } from './fixtures/navigation';
 
 test('D06: perfiles de inusuales por tabla, modo apagado sin ocultar columna y enlaces de ayuda', async ({ page }) => {
   test.setTimeout(90_000);
@@ -12,6 +12,7 @@ test('D06: perfiles de inusuales por tabla, modo apagado sin ocultar columna y e
   await expect(scannerHeader).toContainText('Inusual · 1m / 5m / 15m / 30m / 1h');
 
   // Apagar los avisos no oculta la columna ni la lectura de inusuales.
+  await openScannerPanel(page, 'Alertas');
   await page.getByLabel('Dirección de avisos inusuales').selectOption('off');
   await expect(scannerHeader).toBeVisible();
   await expect(main.locator('[data-testid="unusual"]').first()).toBeVisible();

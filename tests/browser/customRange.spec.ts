@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { fixture } from './fixtures/scanner';
-import { openModule } from './fixtures/navigation';
+import { openModule, openScannerPanel } from './fixtures/navigation';
 
 test('B06: mínimo 80 con precio 100 da +25 % y al subir a 104 da +30 % sin otra consulta; rango inválido limpia la lectura en Caídas y Mi seguimiento', async ({ page }) => {
   test.setTimeout(120_000);
@@ -24,6 +24,7 @@ test('B06: mínimo 80 con precio 100 da +25 % y al subir a 104 da +30 % sin otra
   });
   await page.goto('/');
   await openModule(page, 'Caídas');
+  await openScannerPanel(page, 'Columnas');
   const main = page.getByRole('region', { name: 'Tabla principal' });
   const aaaRow = page.getByRole('row').filter({ hasText: 'AAA' });
   const date = page.getByLabel('Fecha del rango');
