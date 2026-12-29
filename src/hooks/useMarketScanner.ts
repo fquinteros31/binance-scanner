@@ -22,6 +22,7 @@ import { FRESHNESS_MS, isQuoteFresh } from '../utils/freshness';
 import { isCancellation, isRateLimitError, resumeDelay } from '../services/marketError';
 import { useMarketQuotes } from './useMarketQuotes';
 import { needsMatch, normalizeHistoryNeeds, type HistoryNeeds } from '../utils/scannerNeeds';
+import { ScannerRowCache } from '../utils/scannerRow';
 import type { RangePeriod } from '../utils/priceRange';
 
 type Analysis = { minutePace?: Pace; lowBars?: LowBars; recentCandles?: Candle[]; symbol: string; bases?: Record<string, number>; samples?: { intraday: Array<[number, number]>; hourly?: Array<[number, number]> }; technical?: Signal; history?: LowHistory; unusual?: UnusualBaseline; riseBaseScan?: RiseBaseScan; updatedAt?: number; module: ScannerModule; error?: string };
@@ -146,60 +147,111 @@ export function useMarketScanner(module: ScannerModule, minVolume: number, searc
     return () => { controller.abort(); clearTimeout(timer); };
   }, [module, minVolume, search, refreshId, tickers.size > 0, pinned, needs.hourly, needs.daily, scanEnabled, stockSymbols, catalogReady]);
 
-  const stats = useMemo(() => calculateAbnormalThresholds([...tickers.values()].filter(t=>!scanEnabled||!cryptoOnlyModule(module)||!stockSymbols.has(t.symbol))), [tickers,scanEnabled,module,stockSymbols]);
+  const previousStats = useRef<{ mean: number; stdDev: number } | null>(null);
+  const stats = useMemo(() => {
+    const next = calculateAbnormalThresholds([...tickers.values()].filter(t=>!scanEnabled||!cryptoOnlyModule(module)||!stockSymbols.has(t.symbol)));
+    const previous = previousStats.current;
+    if (previous && Object.is(previous.mean, next.mean) && Object.is(previous.stdDev, next.stdDev)) return previous;
+    previousStats.current = next; return next;
+  }, [tickers, scanEnabled, module, stockSymbols]);
+  const rowCache = useRef(new ScannerRowCache());
+  const pacesRef = useRef(paces); pacesRef.current = paces;
+  const momentumsRef = useRef(momentums); momentumsRef.current = momentums;
+  const sampleStamps = useRef(new Map<string, { at: number; price: number }>());
+  useEffect(() => {
+    if(!dataEnabled)return;
+    const nextLow = new Map<string, PriceSample[]>(), nextMomentum = new Map<string, PriceSample[]>(), nextObserved = new Map<string, PriceSample[]>();
+    const nextReadings = new Map<string, Momentum>(), nextPaces = new Map<string, Pace>();
+    let changed = false;
+    for (const [symbol, ticker] of tickers) {
+      if(scanEnabled&&cryptoOnlyModule(module)&&stockSymbols.has(symbol))continue;
+      const at = ticker.closeTime, price = +ticker.lastPrice, previous = sampleStamps.current.get(symbol);
+      if (previous && at <= previous.at) {
+        const low = lowSamples.current.get(symbol); if (low) nextLow.set(symbol, low);
+        const momentum = momentumSamples.current.get(symbol); if (momentum) nextMomentum.set(symbol, momentum);
+        const series = samples.current.get(symbol); if (series) nextObserved.set(symbol, series);
+        const reading = momentumsRef.current.get(symbol); if (reading) nextReadings.set(symbol, reading);
+        const pace = pacesRef.current.get(symbol); if (pace) nextPaces.set(symbol, pace);
+        continue;
+      }
+      // Nueva marca (o primera lectura): solo aquí se incorporan muestras y se recalculan lecturas observadas.
+      const nowMs = Date.now();
+      sampleStamps.current.set(symbol, { at, price });
+      nextLow.set(symbol, appendLow(lowSamples.current.get(symbol) ?? [], at, price, nowMs));
+      const momentum = appendMomentum(momentumSamples.current.get(symbol) ?? [], at, price, nowMs);
+      nextMomentum.set(symbol, momentum); nextReadings.set(symbol, measureMomentum(momentum, nowMs));
+      const series = appendPrice(samples.current.get(symbol) ?? [], at, price, nowMs);
+      nextObserved.set(symbol, series); nextPaces.set(symbol, measurePace(series, nowMs));
+      changed = true;
+    }
+    if (!changed && nextPaces.size === pacesRef.current.size && nextReadings.size === momentumsRef.current.size) return;
+    lowSamples.current = nextLow; momentumSamples.current = nextMomentum; samples.current = nextObserved;
+    setMomentums(nextReadings); setPaces(nextPaces);
+  }, [tickers, dataEnabled, scanEnabled, module, stockSymbols]);
+  useEffect(() => {
+    if(!dataEnabled && !pauseActive)return;
+    const update = () => setNow(Date.now());
+    const onVisibility = () => { if (document.visibilityState === 'visible') update(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    const id = setInterval(() => { if (document.visibilityState !== 'hidden') update(); }, 1000);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisibility); };
+  }, [dataEnabled, pauseActive]);
   const coins = useMemo(() => [...tickers.values()].filter(t=>!scanEnabled||!cryptoOnlyModule(module)||(catalogReady&&!stockSymbols.has(t.symbol))).map(raw => {
     const a = analyses.get(`${module}:${raw.symbol}`);
     const fresh = !!a?.updatedAt && isQuoteFresh(a.updatedAt, now, FRESHNESS_MS.scannerAnalysis) && !a.error;
-    const merged = { ...raw, ...(fresh ? a.bases : {}) };
-    if (fresh && a.samples) {
-      for (const [key, minutes] of Object.entries({ '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '8h': 480, '12h': 720 })) merged[`basePrice${key}`] = sampledBase(a.samples.intraday, now, minutes, 300_000);
-      for (const days of [4, 7, 14]) merged[`basePrice${days}d`] = sampledBase(a.samples.hourly ?? [], now, days * 1440, 3_600_000);
-    }
-    const coin = processBinanceTicker(merged, stats);
-    if (module === 'pumps' && scanEnabled && fresh) {
-      coin.riseBases = readRiseBases(a.riseBaseScan, coin.lastPrice, raw.closeTime, now);
-    }
-    coin.rapidDropHistory = fresh && a.lowBars?.fast ? rapidDropHistory(a.lowBars.fast) : undefined;
-    const observed = lowSamples.current.get(raw.symbol)?.[0];
-    coin.priceRanges = module==='bottoms'&&fresh ? priceRanges(a.lowBars,coin.lastPrice,now,a.updatedAt??0,[rangePeriod]) : undefined;
-    coin.windowLows = fresh ? rollingLows(a.lowBars, coin.lastPrice, now, a.updatedAt ?? 0, observed ? { at: observed[0], price: observed[1] } : undefined) : undefined;
-    coin.recentLow = recentLow(fresh ? a.recentCandles : undefined, lowSamples.current.get(raw.symbol) ?? [], coin.lastPrice, raw.closeTime, a?.updatedAt ?? 0, now);
-    // Dos lecturas separadas: minuto cerrado para Ritmo/columnas y observado para movimiento y alertas.
-    coin.pace = a?.minutePace;
-    coin.observedPace = paces.get(raw.symbol);
-    const book=books.get(raw.symbol);coin.bookSpread=book?.spread;coin.bookUpdatedAt=book?.at;
     const quoteFresh = isQuoteFresh(raw.closeTime, now, FRESHNESS_MS.quoteAcrossModules);
-    coin.earlySetup = fresh && quoteFresh ? earlySetup(a.lowBars?.fast,coin.lastPrice,coin.pace,a.technical?.atr,now) : undefined;
-    coin.recovery = fresh && quoteFresh ? sustainedRecovery(a.lowBars,coin.lastPrice,coin.pace,a.technical?.atr,now) : undefined;
-    const momentum = momentums.get(raw.symbol);
-    coin.momentum = momentum && ['early', 'sustained'].includes(momentum.stage) && (coin.priceChange1h ?? 0) >= 10 ? { ...momentum, stage: 'extended', reason: momentum.reason + ' Ya acumula al menos 10% en 1 h.' } : momentum;
-    coin.priceUpdatedAt = raw.closeTime; coin.analysisUpdatedAt = a?.updatedAt; coin.analysisModule = module; coin.analysisError = a?.error;
-    coin.unusual = readUnusual(coin, fresh ? a.unusual : undefined, now, fresh ? a.samples?.intraday : undefined);
-    if (fresh) {
-      coin.technical = a.technical; coin.rsi14 = a.technical?.rsi; coin.buyerRatio = a.technical?.buyerRatio;
-      coin.reboundProbability = a.technical?.score; coin.pumpContinuationProb = a.technical?.score;
-      coin.continuationRisk = a.technical?.risk; coin.pumpReversalRisk = a.technical?.risk;
-      if (a.history) {
-        const history: LowHistory = { ...a.history, windows: {} };
-        for (const tf of bottomTimeframes) {
-          const w = a.history.windows[tf];
-          if (!w) continue;
-          // The live 24h low is inside every selected month window and preserves
-          // a new intraday low even after price has rebounded from it.
-          const low = Math.min(coin.lastPrice, coin.lowPrice24h, w.low);
-          history.windows[tf] = { ...w, low, distance: percentChange(coin.lastPrice, low), broken: low < w.low || w.broken };
-          if (w.complete) { coin[`low${tf}`] = low; coin[`dist${tf}Percent`] = history.windows[tf]!.distance; }
+    const observed = lowSamples.current.get(raw.symbol)?.[0];
+    const dependencies = [raw, a, fresh, quoteFresh, Math.floor(now / 15000), module, stats, paces.get(raw.symbol), momentums.get(raw.symbol), books.get(raw.symbol), observed?.[0], observed?.[1], rangePeriod, scanEnabled, catalogReady];
+    return rowCache.current.resolve(raw.symbol, dependencies, () => {
+      const merged = { ...raw, ...(fresh ? a.bases : {}) };
+      if (fresh && a.samples) {
+        for (const [key, minutes] of Object.entries({ '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '8h': 480, '12h': 720 })) merged[`basePrice${key}`] = sampledBase(a.samples.intraday, now, minutes, 300_000);
+        for (const days of [4, 7, 14]) merged[`basePrice${days}d`] = sampledBase(a.samples.hourly ?? [], now, days * 1440, 3_600_000);
+      }
+      const coin = processBinanceTicker(merged, stats);
+      if (module === 'pumps' && scanEnabled && fresh) {
+        coin.riseBases = readRiseBases(a.riseBaseScan, coin.lastPrice, raw.closeTime, now);
+      }
+      coin.rapidDropHistory = fresh && a.lowBars?.fast ? rapidDropHistory(a.lowBars.fast) : undefined;
+      coin.priceRanges = module==='bottoms'&&fresh ? priceRanges(a.lowBars,coin.lastPrice,now,a.updatedAt??0,[rangePeriod]) : undefined;
+      coin.windowLows = fresh ? rollingLows(a.lowBars, coin.lastPrice, now, a.updatedAt ?? 0, observed ? { at: observed[0], price: observed[1] } : undefined) : undefined;
+      coin.recentLow = recentLow(fresh ? a.recentCandles : undefined, lowSamples.current.get(raw.symbol) ?? [], coin.lastPrice, raw.closeTime, a?.updatedAt ?? 0, now);
+      // Dos lecturas separadas: minuto cerrado para Ritmo/columnas y observado para movimiento y alertas.
+      coin.pace = a?.minutePace;
+      coin.observedPace = paces.get(raw.symbol);
+      const book=books.get(raw.symbol);coin.bookSpread=book?.spread;coin.bookUpdatedAt=book?.at;
+      coin.earlySetup = fresh && quoteFresh ? earlySetup(a.lowBars?.fast,coin.lastPrice,coin.pace,a.technical?.atr,now) : undefined;
+      coin.recovery = fresh && quoteFresh ? sustainedRecovery(a.lowBars,coin.lastPrice,coin.pace,a.technical?.atr,now) : undefined;
+      const momentum = momentums.get(raw.symbol);
+      coin.momentum = momentum && ['early', 'sustained'].includes(momentum.stage) && (coin.priceChange1h ?? 0) >= 10 ? { ...momentum, stage: 'extended', reason: momentum.reason + ' Ya acumula al menos 10% en 1 h.' } : momentum;
+      coin.priceUpdatedAt = raw.closeTime; coin.analysisUpdatedAt = a?.updatedAt; coin.analysisModule = module; coin.analysisError = a?.error;
+      coin.unusual = readUnusual(coin, fresh ? a.unusual : undefined, now, fresh ? a.samples?.intraday : undefined);
+      if (fresh) {
+        coin.technical = a.technical; coin.rsi14 = a.technical?.rsi; coin.buyerRatio = a.technical?.buyerRatio;
+        coin.reboundProbability = a.technical?.score; coin.pumpContinuationProb = a.technical?.score;
+        coin.continuationRisk = a.technical?.risk; coin.pumpReversalRisk = a.technical?.risk;
+        if (a.history) {
+          const history: LowHistory = { ...a.history, windows: {} };
+          for (const tf of bottomTimeframes) {
+            const w = a.history.windows[tf];
+            if (!w) continue;
+            // The live 24h low is inside every selected month window and preserves
+            // a new intraday low even after price has rebounded from it.
+            const low = Math.min(coin.lastPrice, coin.lowPrice24h, w.low);
+            history.windows[tf] = { ...w, low, distance: percentChange(coin.lastPrice, low), broken: low < w.low || w.broken };
+            if (w.complete) { coin[`low${tf}`] = low; coin[`dist${tf}Percent`] = history.windows[tf]!.distance; }
+          }
+          coin.history = history;
         }
-        coin.history = history;
+        const support = a.technical?.support, atr = a.technical?.atr;
+        if (support && atr && support > atr && support - atr < coin.lastPrice) {
+          coin.suggestedSlPrice = support - atr;
+          coin.suggestedSlPercent = percentChange(support - atr, coin.lastPrice);
+          coin.suggestedPumpSlPrice = coin.suggestedSlPrice; coin.suggestedPumpSlPercent = coin.suggestedSlPercent;
+        }
       }
-      const support = a.technical?.support, atr = a.technical?.atr;
-      if (support && atr && support > atr && support - atr < coin.lastPrice) {
-        coin.suggestedSlPrice = support - atr;
-        coin.suggestedSlPercent = percentChange(support - atr, coin.lastPrice);
-        coin.suggestedPumpSlPrice = coin.suggestedSlPrice; coin.suggestedPumpSlPercent = coin.suggestedSlPercent;
-      }
-    }
-    return coin;
+      return coin;
+    });
   }), [tickers, analyses, module, stats, now, paces, momentums, books, scanEnabled, stockSymbols, catalogReady, rangePeriod]);
   // Estado del transporte separado de la frescura de cada símbolo (closeTime por cotización).
   const feedStatus = dataEnabled ? marketFeed.status(now) : undefined;
