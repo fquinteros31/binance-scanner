@@ -63,12 +63,13 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
   };
   const goToMonitor = (id: string) => {
     onClose();
+    window.dispatchEvent(new Event('open-monitors'));
     setTimeout(() => {
       const target = document.getElementById(id);
       if (!target) return;
       target.scrollIntoView({ block: 'center', behavior: 'smooth' });
       target.focus({ preventScroll: true });
-    }, 0);
+    }, 120);
   };
 
   const toneOptions: { id: SoundTone; label: string; desc: string }[] = [

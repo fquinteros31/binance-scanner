@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { fixture, observeAudio } from './fixtures/scanner';
+import { openMonitors } from './fixtures/navigation';
 
 async function installSpies(page: Page) {
   await observeAudio(page);
@@ -32,6 +33,7 @@ test('D01: caída rápida bajo silencio conserva el evento visual y al reactivar
   const { update, errors } = await fixture(page, { live: true });
   await page.goto('/');
   await page.getByRole('tab', { name: /^Caídas/ }).click();
+  await openMonitors(page);
   const alerts = page.getByRole('region', { name: 'Caídas rápidas Cripto' });
   await expect(alerts).toBeVisible();
   await alerts.getByRole('spinbutton', { name: 'Alertar desde caídas rápidas Cripto' }).fill('1');

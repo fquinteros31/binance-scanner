@@ -14,7 +14,7 @@ function load(): Config {
 }
 const format = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 8 });
 const date = (at: number) => new Date(at).toLocaleString('es-CL', { timeZone: 'America/Santiago' });
-export function LowBreakPanel({ active, symbols, onAlert }: { active: boolean; symbols: Set<string>; onAlert: (event: LowBreakEvent) => void }) {
+export function LowBreakPanel({ active, symbols, onAlert, onVisibleEvents, onEnabledChange }: { active: boolean; symbols: Set<string>; onAlert: (event: LowBreakEvent) => void; onVisibleEvents?: (events: LowBreakEvent[]) => void; onEnabledChange?: (enabled: boolean) => void }) {
   const [config, setConfig] = useState(load), [events, setEvents] = useState<LowBreakEvent[]>([]), [now, setNow] = useState(Date.now), [status, setStatus] = useState('Preparando mínimos…');
   const handler = useRef(onAlert); handler.current = onAlert;
   const configRef = useRef(config); configRef.current = config;
@@ -22,6 +22,7 @@ export function LowBreakPanel({ active, symbols, onAlert }: { active: boolean; s
   const references = useRef(new Map<string, LowReference>());
   const symbolKey = [...symbols].sort().join(','), daysKey = [...new Set<number>(config.days)].sort((a,b)=>a-b).join(',');
   useEffect(() => { try { localStorage.setItem('bstocks_low_break_v1', JSON.stringify(config)); } catch {} }, [config]);
+  useEffect(() => { onEnabledChange?.(config.enabled); }, [config.enabled, onEnabledChange]);
   useEffect(() => {
     monitor.current = new LowBreakMonitor(); setEvents([]);
   }, [daysKey, config.proximity, config.enabled]);
@@ -80,6 +81,7 @@ export function LowBreakPanel({ active, symbols, onAlert }: { active: boolean; s
   }, [active, config.enabled, symbolKey]);
   const numeric = (label: string, value: number, min: number, max: number, change: (n:number)=>void, step = 1) => <label className="flex items-center gap-1 text-xs">{label}<input aria-label={`${label} rompe mínimos bStocks`} className="w-20 rounded border border-orange-500/40 bg-slate-950 px-2 py-1" type="number" min={min} max={max} step={step} value={value} onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n)&&n>=min&&n<=max&&(step!==1||Number.isInteger(n)))change(n);}} /></label>;
   const visible = config.enabled ? events.filter(e=>now-e.at<config.retention*60000).sort((a,b)=>b.at-a.at) : [];
+  useEffect(() => { onVisibleEvents?.(visible); }, [events, config.enabled, config.retention, now, onVisibleEvents]);
   const grouped = new Map<string, LowBreakEvent[]>();
   for (const event of visible) {
     // Match the percentage shown in the panel, keeping each stock and state separate.

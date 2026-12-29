@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openMonitors } from './fixtures/navigation';
 
 test('minimum panel detects a falling stock, persists periods and disables alerts', async ({ page }) => {
   let price = '104';
@@ -22,6 +23,7 @@ test('minimum panel detects a falling stock, persists periods and disables alert
   });
   await page.goto('/');
   await page.getByRole('tab', { name: /Mercados abiertos/ }).click();
+  await openMonitors(page);
   const panel = page.getByRole('region', { name: 'Rompe mínimos bStocks', exact: true });
   await expect(panel).toBeVisible();
   await expect(panel.getByText(/Mínimos cargados 1\/1/)).toBeVisible();

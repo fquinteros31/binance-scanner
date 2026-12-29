@@ -1,4 +1,4 @@
-import { PerformancePanel } from './components/PerformancePanel';
+﻿import { PerformancePanel } from './components/PerformancePanel';
 import { marketFeed } from './services/marketFeed';
 import { cryptoOnlyModule } from './utils/scannerUniverse';
 import { retentionMarketForUnusual } from './utils/unusualTable';
@@ -61,6 +61,10 @@ import { RapidRiseMonitor,type RapidRiseEvent } from './utils/rapidRise';
 import { RapidRisePanel,type RapidRiseConfig } from './components/RapidRisePanel';
 import { RiseBasesPanel, riseBaseVolumes } from './components/RiseBasesPanel';
 import { History, RefreshCw, Sliders, Volume2, VolumeX } from 'lucide-react';
+import { AppHeader } from './components/AppHeader';
+import { MonitorSummary, type MonitorEventSummary } from './components/MonitorSummary';
+import { latestRapidEvents } from './utils/rapidEvents';
+import type { LowBreakEvent } from './utils/lowBreak';
 import { getScreenCapabilities, initialScreen, initialScannerModule, type Destination } from './navigation';
 import { Button } from './components/ui/Button';
 
@@ -73,6 +77,10 @@ const bottomDefaults: BottomConfig = { timeframes: ['3m', '6m', '12m'], distance
 
 export default function App() {
   const [targetNotice, setTargetNotice] = useState<{ text: string; at: number } | null>(null);
+  const [monitorsOpen, setMonitorsOpen] = useState(false);
+  const [lowBreakEvents, setLowBreakEvents] = useState<LowBreakEvent[]>([]);
+  const [lowBreakEnabled, setLowBreakEnabled] = useState(true);
+  useEffect(() => { const open = () => setMonitorsOpen(true); window.addEventListener('open-monitors', open); return () => window.removeEventListener('open-monitors', open); }, []);
   const [rowAlerts,setRowAlerts]=useState<Record<string,{at:number;reason:string;kind:'confirmation'|'unusual'|'movement'|'risk'}>>({});
   const [destination, setDestination] = useState<Destination>(initialScreen);
   const [lastScannerModule, setLastScannerModule] = useState<ScannerModule>(initialScannerModule);
@@ -522,32 +530,46 @@ export default function App() {
     deliverAlert({family:'unusual-watch',module:scope},{title:text,body:'Movimiento fuera del umbral seleccionado. Revisa el período y el rebote por separado.',tag:`unusual-${scope}`});
   };
   const button = 'rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs hover:border-amber-300/60';
+  const monitorEvents: MonitorEventSummary[] = [];
+  const pushRapid = (items: MonitorEventSummary[]) => { for (const item of items) monitorEvents.push(item); };
+  if (rapidDropSettings.crypto.enabled) pushRapid(latestRapidEvents<typeof rapidDrops[number]>(rapidDrops.filter(event => event.group === 'crypto'), rapidNow, rapidDropSettings.crypto.retentionMinutes).map(event => ({ panelId: 'rapid-drop-crypto', at: event.at, symbol: event.symbol, reason: `Cayó ${Math.abs(event.dropPct).toFixed(2)}% en ${event.seconds < 60 ? `${event.seconds} s` : `${Math.round(event.seconds / 60)} min`}` })));
+  if (!cryptoOnlyScreen && rapidDropSettings.bstocks.enabled) pushRapid(latestRapidEvents<typeof rapidDrops[number]>(rapidDrops.filter(event => event.group === 'bstocks'), rapidNow, rapidDropSettings.bstocks.retentionMinutes).map(event => ({ panelId: 'rapid-drop-bstocks', at: event.at, symbol: event.symbol, reason: `Cayó ${Math.abs(event.dropPct).toFixed(2)}% en ${event.seconds < 60 ? `${event.seconds} s` : `${Math.round(event.seconds / 60)} min`}` })));
+  if (rapidRiseSettings.crypto.enabled) pushRapid(latestRapidEvents<typeof rapidRises[number]>(rapidRises.filter(event => event.group === 'crypto'), rapidNow, rapidRiseSettings.crypto.retentionMinutes).map(event => ({ panelId: 'rapid-rise-crypto', at: event.at, symbol: event.symbol, reason: `Subió ${event.risePct.toFixed(2)}% en ${event.seconds < 60 ? `${event.seconds} s` : `${Math.round(event.seconds / 60)} min`}` })));
+  if (!cryptoOnlyScreen && rapidRiseSettings.bstocks.enabled) pushRapid(latestRapidEvents<typeof rapidRises[number]>(rapidRises.filter(event => event.group === 'bstocks'), rapidNow, rapidRiseSettings.bstocks.retentionMinutes).map(event => ({ panelId: 'rapid-rise-bstocks', at: event.at, symbol: event.symbol, reason: `Subió ${event.risePct.toFixed(2)}% en ${event.seconds < 60 ? `${event.seconds} s` : `${Math.round(event.seconds / 60)} min`}` })));
+  if (marketsActive) for (const event of lowBreakEvents) monitorEvents.push({ panelId: 'low-break-bstocks', at: event.at, symbol: event.symbol, reason: `${event.days}d · ${event.kind === 'cerca' ? 'cerca del mínimo' : event.kind === 'tocó' ? 'tocó el mínimo' : 'rompió el mínimo'} · ${event.distance.toFixed(2)}%` });
+  const monitorCount = (rapidDropSettings.crypto.enabled ? 1 : 0) + (rapidRiseSettings.crypto.enabled ? 1 : 0) + (!cryptoOnlyScreen && rapidDropSettings.bstocks.enabled ? 1 : 0) + (!cryptoOnlyScreen && rapidRiseSettings.bstocks.enabled ? 1 : 0) + (marketsActive && lowBreakEnabled ? 1 : 0);
+  const jumpToMonitor = (panelId: string) => { setMonitorsOpen(true); setTimeout(() => { const target = document.getElementById(panelId); if (!target) return; target.scrollIntoView({ block: 'center' }); target.focus({ preventScroll: true }); }, 80); };
   const rateLimit = market.rateLimit;
   const pauseLabel = `Binance solicita una pausa · reintento en ${formatCountdown(rateLimit.remainingMs ?? 0)}`;
 
   return <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
     <a href="#resultados" className="skip-link">Saltar a resultados</a>
-    <header className="border-b border-slate-800 bg-slate-950/95 px-3 sm:px-6 lg:px-8 py-3 flex flex-wrap justify-between gap-3 items-center"><div><h1 className="text-xl font-semibold tracking-tight text-slate-50">Spot Scanner</h1><p className="text-xs text-slate-400 mt-1">{marketsActive?'Mercados abiertos · datos del submódulo activo':<><span className={market.feedStatus?.kind === 'live' ? 'text-emerald-300' : 'text-amber-300'}>● {market.feedStatus?.label ?? 'Actualización REST cada 10 s'}</span> · {market.coins.length} pares verificados</>}{rateLimit.blocked && <span role="status" className="text-amber-300"> · {pauseLabel}</span>}</p></div>
-      <div className="flex gap-2 flex-wrap items-center">
-        <Button variant="ghost" size="icon" title={sound.muteAll?'Reactivar todas las alertas':'Silenciar todas las alertas'} onClick={() => setSound(s => { const muteAll=!s.muteAll; if(muteAll){ stopAlertSounds(); try{ if(typeof navigator!=='undefined'&&'vibrate' in navigator)navigator.vibrate(0); }catch{/* vibración opcional */} } return { ...s, muteAll }; })} aria-label={sound.muteAll?'Reactivar alertas':'Silenciar todas las alertas'} aria-pressed={sound.muteAll}>{sound.muteAll ? <VolumeX size={16} /> : <Volume2 size={16} />}</Button>
-        <Button variant="secondary" title="Prueba manual de sonido; no es una alerta de mercado" onClick={() => playAlertSound(sound.tone, sound.volume)}>Probar sonido (manual)</Button>
-        <Button variant="ghost" size="icon" onClick={() => setSettingsOpen(true)} aria-label="Ajustes de alertas"><Sliders size={16} /></Button>
-        <PerformancePanel />
-        <Button variant="ghost" size="icon" onClick={() => setHistoryOpen(true)} aria-label="Historial de alertas"><History size={16} /></Button>
-        <Button variant="primary" onClick={() => setPlannerOpen(true)}>Simulador</Button>
-      </div></header>
+    <AppHeader feedLabel={market.feedStatus?.label ?? 'Actualización REST cada 10 s'} live={market.feedStatus?.kind === 'live'} marketsActive={marketsActive} pairs={market.coins.length} lastValidAt={market.feedStatus?.lastValidMessageAt ?? market.feedStatus?.lastRestAt ?? market.feedStatus?.connectedAt} now={market.now} pauseLabel={rateLimit.blocked ? pauseLabel : undefined} rateLimited={rateLimit.blocked} sound={sound} historyCount={history.length} onToggleMute={() => setSound(s => { const muteAll = !s.muteAll; if (muteAll) { stopAlertSounds(); try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(0); } catch { /* vibración opcional */ } } return { ...s, muteAll }; })} onOpenSettings={() => setSettingsOpen(true)} onOpenHistory={() => setHistoryOpen(true)} onOpenPlanner={() => setPlannerOpen(true)} onPlayTest={() => playAlertSound(sound.tone, sound.volume)} />
     <main className="min-w-0 px-3 sm:px-6 lg:px-8 py-5 space-y-4">
       <MarketOverview />
       <ModuleSelector destination={destination} lastScannerModule={lastScannerModule} onNavigate={navigate} count={matches.length} alarms={alarms} onToggleAlarm={toggleAlarm} />
-      <RapidDropPanel kind="crypto" config={rapidDropSettings.crypto} onChange={(field,value)=>changeRapidDropSetting('crypto',field,value)} onToggle={enabled=>toggleRapidDrop('crypto',enabled)} events={rapidDrops.filter(event=>event.group==='crypto')} now={rapidNow}/>
-      {!cryptoOnlyScreen&&<RapidDropPanel kind="bstocks" config={rapidDropSettings.bstocks} onChange={(field,value)=>changeRapidDropSetting('bstocks',field,value)} onToggle={enabled=>toggleRapidDrop('bstocks',enabled)} events={rapidDrops.filter(event=>event.group==='bstocks')} now={rapidNow}/>}
-      {marketsActive&&<LowBreakPanel active={marketsActive} symbols={bstockSymbols} onAlert={event=>{
-        const text=`${event.symbol} · ${event.days}d · ${event.kind==='cerca'?'cerca del mínimo':`${event.kind} el mínimo`} · distancia ${event.distance.toFixed(2)}%`;
-        setRowAlerts(old=>({...old,[event.symbol]:{at:event.at,reason:text,kind:'risk'}}));
-        deliverAlert({family:'low-break',symbol:event.symbol},{title:text,body:`Precio ${event.price} · mínimo ${event.low} · caída desde cierre de última hora ${event.fallPct.toFixed(2)}%`,tag:`low-break-${event.symbol}-${event.days}`});
-      }}/>}
-      <RapidRisePanel kind="crypto" config={rapidRiseSettings.crypto} onChange={(field,value)=>changeRapidRiseSetting('crypto',field,value)} onToggle={enabled=>toggleRapidRise('crypto',enabled)} events={rapidRises.filter(event=>event.group==='crypto')} now={rapidNow}/>
-      {!cryptoOnlyScreen&&<RapidRisePanel kind="bstocks" config={rapidRiseSettings.bstocks} onChange={(field,value)=>changeRapidRiseSetting('bstocks',field,value)} onToggle={enabled=>toggleRapidRise('bstocks',enabled)} events={rapidRises.filter(event=>event.group==='bstocks')} now={rapidNow}/>}
+      <MonitorSummary activeCount={monitorCount} events={monitorEvents} open={monitorsOpen} onToggle={() => setMonitorsOpen(value => !value)} onJump={jumpToMonitor} />
+      <div id="monitor-panels" hidden={!monitorsOpen} className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+        <p className="text-xs text-slate-400">La vigilancia sigue activa aunque este panel esté plegado.</p>
+        <div className="space-y-2" role="group" aria-label="Monitores de caídas">
+          <h3 className="text-sm font-semibold text-rose-200">Caídas</h3>
+          <RapidDropPanel kind="crypto" config={rapidDropSettings.crypto} onChange={(field,value)=>changeRapidDropSetting('crypto',field,value)} onToggle={enabled=>toggleRapidDrop('crypto',enabled)} events={rapidDrops.filter(event=>event.group==='crypto')} now={rapidNow}/>
+          {!cryptoOnlyScreen&&<RapidDropPanel kind="bstocks" config={rapidDropSettings.bstocks} onChange={(field,value)=>changeRapidDropSetting('bstocks',field,value)} onToggle={enabled=>toggleRapidDrop('bstocks',enabled)} events={rapidDrops.filter(event=>event.group==='bstocks')} now={rapidNow}/>}
+        </div>
+        <div className="space-y-2" role="group" aria-label="Monitores de subidas">
+          <h3 className="text-sm font-semibold text-emerald-200">Subidas</h3>
+          <RapidRisePanel kind="crypto" config={rapidRiseSettings.crypto} onChange={(field,value)=>changeRapidRiseSetting('crypto',field,value)} onToggle={enabled=>toggleRapidRise('crypto',enabled)} events={rapidRises.filter(event=>event.group==='crypto')} now={rapidNow}/>
+          {!cryptoOnlyScreen&&<RapidRisePanel kind="bstocks" config={rapidRiseSettings.bstocks} onChange={(field,value)=>changeRapidRiseSetting('bstocks',field,value)} onToggle={enabled=>toggleRapidRise('bstocks',enabled)} events={rapidRises.filter(event=>event.group==='bstocks')} now={rapidNow}/>}
+        </div>
+        <div className="space-y-2" hidden={cryptoOnlyScreen || !marketsActive} role="group" aria-label="Monitores de mínimos bStocks">
+          <h3 className="text-xs font-semibold text-orange-200">Mínimos · bStocks</h3>
+          <LowBreakPanel active={marketsActive} symbols={bstockSymbols} onVisibleEvents={setLowBreakEvents} onEnabledChange={setLowBreakEnabled} onAlert={event=>{
+            const text=`${event.symbol} · ${event.days}d · ${event.kind==='cerca'?'cerca del mínimo':`${event.kind} el mínimo`} · distancia ${event.distance.toFixed(2)}%`;
+            setRowAlerts(old=>({...old,[event.symbol]:{at:event.at,reason:text,kind:'risk'}}));
+            deliverAlert({family:'low-break',symbol:event.symbol},{title:text,body:`Precio ${event.price} · mínimo ${event.low} · caída desde cierre de última hora ${event.fallPct.toFixed(2)}%`,tag:`low-break-${event.symbol}-${event.days}`});
+          }}/>
+        </div>
+      </div>
       {!reportsActive&&!marketsActive&&<SignalResults />}
       {targetNotice && <div role="status" className="rounded-xl border border-amber-400/50 bg-amber-400/10 p-3 text-sm text-amber-200">{targetNotice.text} · {new Date(targetNotice.at).toLocaleTimeString('es-CL')}<button className="ml-3 underline" onClick={() => setTargetNotice(null)}>Cerrar aviso</button></div>}
       <div id="module-panel-reports" role="tabpanel" aria-labelledby="module-tab-reports" hidden={!reportsPageActive}><HistoricalReportsModule active={reportsPageActive}/></div>

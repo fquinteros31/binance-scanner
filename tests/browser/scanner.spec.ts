@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fixture, observeAudio, fixtureDiagnostics, audioDeliveries, isolateRapidAlerts } from './fixtures/scanner';
-import { openModule } from './fixtures/navigation';
+import { openModule, openMonitors } from './fixtures/navigation';
 
 type MinuteShape = { open: number; high: number; low: number; close: number };
 const FAST_UP_MINUTE: MinuteShape = { open: 100, high: 100.8, low: 99.8, close: 100.4 };
@@ -62,6 +62,7 @@ test('rapid drops show an existing five minute fall using history and reevaluate
   await page.addInitScript(()=>localStorage.setItem('binance_scanner_rapid_drops_v2',JSON.stringify({crypto:{thresholdPct:5,windowMinutes:30,priorMinutes:60,priorMaxPct:1}})));
   const {errors}=await fixture(page,{initialPrice:'97'});
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
+  await openMonitors(page);
   const alerts=page.getByRole('region',{name:'Caídas rápidas Cripto'});
   await expect(page.getByText(/3 pares verificados/)).toBeVisible();
   await expect(page.getByRole('table').first().getByRole('button',{name:'AAA',exact:true})).toBeVisible();
@@ -78,6 +79,7 @@ test('rapid rise panels use an independent prior-rise filter and persist their s
   const {update,errors}=network;
   await page.goto('/');
   await openModule(page, 'Caídas');
+  await openMonitors(page);
   const crypto=page.getByRole('region',{name:'Subidas rápidas Cripto'});
   const bstocks=page.getByRole('region',{name:'Subidas rápidas bStocks'});
   const price=mainPrice(page,'AAA');
@@ -131,6 +133,7 @@ test('rapid rise panels use an independent prior-rise filter and persist their s
 
   await page.reload();
   await openModule(page, 'bStocks');
+  await openMonitors(page);
   await expect(bstocksPrior).toHaveValue('5');
   await expect(bstocksMaximum).toHaveValue('1');
   await expect(crypto.getByRole('spinbutton',{name:'Período previo subidas rápidas Cripto'})).toHaveValue('1');
@@ -145,6 +148,7 @@ test('rapid Spot drop remains active across crypto, bStocks and open markets',as
   await page.clock.install({time:new Date('2026-09-29T13:30:00Z')});
   const {update,errors}=await fixture(page,{live:true});
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();
+  await openMonitors(page);
   const alerts=page.getByRole('region',{name:'Caídas rápidas Cripto'});
   await expect(alerts).toBeVisible();
   await expect(page.getByText(/3 pares verificados/)).toBeVisible();
@@ -183,6 +187,7 @@ test('rapid drop threshold can be changed and persists across reloads',async({pa
   const {update,errors}=await fixture(page,{live:true});
   await page.goto('/');
   await openModule(page, 'Caídas');
+  await openMonitors(page);
   const alerts=page.getByRole('region',{name:'Caídas rápidas Cripto'});
   const threshold=alerts.getByRole('spinbutton',{name:'Alertar desde caídas rápidas Cripto'});
   const price=mainPrice(page,'AAA');
@@ -208,6 +213,7 @@ test('rapid drop threshold can be changed and persists across reloads',async({pa
   await page.clock.resume();
   await page.reload();
   await openModule(page, 'Caídas');
+  await openMonitors(page);
   await expect(threshold).toHaveValue('2');
   expect(errors).toEqual([]);
 });
@@ -217,6 +223,7 @@ test('rapid drop checks are independent and persist across reloads',async({page}
   const {update,errors}=await fixture(page,{live:true});
   await page.goto('/');
   await openModule(page, 'Caídas');
+  await openMonitors(page);
   const crypto=page.getByRole('region',{name:'Caídas rápidas Cripto'});
   const bstocks=page.getByRole('region',{name:'Caídas rápidas bStocks'});
   const cryptoCheck=crypto.getByRole('checkbox',{name:'Activar caídas rápidas Cripto'});
@@ -235,6 +242,7 @@ test('rapid drop checks are independent and persist across reloads',async({page}
   await expect(cryptoCheck).not.toBeChecked();
   await page.reload();
   await openModule(page, 'bStocks');
+  await openMonitors(page);
   await expect(bstockCheck).toBeChecked();
   await expect(bstockThreshold).toHaveValue('3');
   await expect(cryptoCheck).not.toBeChecked();
@@ -249,6 +257,7 @@ test('rapid drop prior-rise controls are independent and allow zero',async({page
   const {errors}=await fixture(page,{live:true});
   await page.goto('/');
   await openModule(page, 'Caídas');
+  await openMonitors(page);
   const crypto=page.getByRole('region',{name:'Caídas rápidas Cripto'});
   const bstocks=page.getByRole('region',{name:'Caídas rápidas bStocks'});
   const prior=crypto.getByRole('spinbutton',{name:'Período previo caídas rápidas Cripto'});
@@ -271,6 +280,7 @@ test('rapid drop prior-rise controls are independent and allow zero',async({page
 
   await page.reload();
   await openModule(page, 'bStocks');
+  await openMonitors(page);
   await expect(bstocksPrior).toHaveValue('30');
   await expect(bstocksMaximum).toHaveValue('1');
   await expect(prior).toHaveValue('15');
