@@ -459,6 +459,7 @@ test('each scanner module keeps its own rebound weakness alert switch',async({pa
 });
 
 test('live exit retains updated price without alerts, reentry cancels exit and timeout removes row', async ({ page }) => {
+  await isolateRapidAlerts(page);
   await page.clock.install();
   const { update, errors } = await fixture(page, { live: true });
   await page.goto('/');await page.getByRole('tab',{name:/^Caídas/}).click();

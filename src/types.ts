@@ -251,20 +251,33 @@ export interface FilterConfig {
   sortOrder: 'asc' | 'desc';
 }
 
+export type AlertDeliveryStatus = 'delivered' | 'muted' | 'no-permission' | 'log-only';
+export type AlertSource = 'scanner' | 'rapid-drop' | 'rapid-rise' | 'low-break' | 'bstocks' | 'watch' | 'open-markets';
+export interface AlertReason { code: string; label: string; detail?: string; }
+export interface AlertDeliveryChannels { record: boolean; visual: boolean; audio: boolean; notification: boolean; vibration: boolean; }
+export interface AlertDeliveryDetails { channels: AlertDeliveryChannels; suppressedBy: string[]; status: AlertDeliveryStatus; }
+
 export interface AlertTrigger {
-  kind?: 'filter' | 'confirmation' | 'movement' | 'unusual';
+  id: string;
+  source: AlertSource;
+  sourceLabel?: string;
+  symbol: string;
+  baseAsset: string;
+  quoteAsset: string;
+  observedAt: number;
+  quoteAt?: number;
+  episode?: string;
+  reasons: AlertReason[];
+  priceAtTrigger: number;
+  currentPrice?: number;
+  delivery: AlertDeliveryDetails;
+  kind?: 'filter' | 'confirmation' | 'movement' | 'unusual' | 'rapid-drop' | 'rapid-rise' | 'low-break' | 'open-markets' | 'risk' | string;
   unusualWindows?: import('./utils/unusual').UnusualWindow[];
   movementRange?: number;
   movementNet?: number;
   entryReference?: number;
-  module?: ScannerModule | 'bstocks' | 'watch';
-  id: string;
-  symbol: string;
-  baseAsset: string;
-  quoteAsset: string;
+  module?: ScannerModule | 'bstocks' | 'watch' | 'markets';
   timestamp: number;
-  priceAtTrigger: number;
-  currentPrice: number;
   dropPercent: number;
   dropMetric: DropMetric;
   triggeredMetrics?: DropMetric[];

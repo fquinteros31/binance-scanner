@@ -16,6 +16,7 @@ type Props = {
   rateLimited: boolean;
   sound: SoundConfig;
   historyCount: number;
+  historyUnread?: number;
   onToggleMute: () => void;
   onOpenSettings: () => void;
   onOpenHistory: () => void;
@@ -27,7 +28,7 @@ function timeLabel(at: number | undefined) {
   return at ? new Date(at).toLocaleTimeString('es-CL', { hour12: false }) : 'sin lectura válida';
 }
 
-export function AppHeader({ feedLabel, live, marketsActive, pairs, lastValidAt, now, pauseLabel, rateLimited, sound, historyCount, onToggleMute, onOpenSettings, onOpenHistory, onOpenPlanner, onPlayTest }: Props) {
+export function AppHeader({ feedLabel, live, marketsActive, pairs, lastValidAt, now, pauseLabel, rateLimited, sound, historyCount, historyUnread = 0, onToggleMute, onOpenSettings, onOpenHistory, onOpenPlanner, onPlayTest }: Props) {
   const tools = <>
     <Button variant="secondary" title="Prueba manual de sonido; no es una alerta de mercado" onClick={onPlayTest}>Probar sonido (manual)</Button>
     <PerformancePanel />
@@ -53,7 +54,7 @@ export function AppHeader({ feedLabel, live, marketsActive, pairs, lastValidAt, 
           {sound.muteAll ? <VolumeX size={16} /> : <Volume2 size={16} />}
         </Button>
         <Button variant="ghost" size="icon" onClick={onOpenSettings} aria-label="Ajustes de alertas"><Sliders size={16} /></Button>
-        <Button variant="ghost" size="sm" onClick={onOpenHistory} aria-label="Historial de alertas"><History size={16} /><span aria-hidden="true">{historyCount > 99 ? '99+' : historyCount}</span></Button>
+        <Button variant="ghost" size="sm" onClick={onOpenHistory} aria-label="Historial de alertas" title={historyUnread > 0 ? `${historyUnread} alertas sin leer de ${historyCount}` : `${historyCount} alertas guardadas`}><History size={16} />{historyUnread > 0 && <span data-testid="history-unread" className="rounded-full bg-amber-400 px-1 text-[10px] font-semibold text-slate-950">{historyUnread > 99 ? '99+' : historyUnread}</span>}<span aria-hidden="true" className={historyUnread > 0 ? 'sr-only' : undefined}>{historyCount > 99 ? '99+' : historyCount}</span></Button>
         <div className="hidden md:flex items-center gap-1.5">{tools}</div>
         <details className="relative md:hidden">
           <summary className="inline-flex min-h-9 list-none cursor-pointer items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100"><Wrench className="h-4 w-4" />Herramientas</summary>

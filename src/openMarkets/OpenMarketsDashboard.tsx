@@ -64,7 +64,7 @@ const validBounceWindow=(value:unknown):BounceWindowConfig|undefined=>{
 };
 const validAccumulated=(value:unknown):number|undefined=>typeof value==='number'&&accumulatedPeriods.some(period=>period===value)?value:undefined;
 const catalog=initialCatalog(),names=new Map(catalog.assets.map(asset=>[asset.symbol,asset.underlying]));
-export type OpenMarketsAlertRecord={symbol:string;source:'Premarket'|'Apertura'|'Rebotes';type:string;value:number;text:string};
+export type OpenMarketsAlertRecord={symbol:string;source:'Premarket'|'Apertura'|'Rebotes';type:string;value:number;text:string;price?:number;quoteAt?:number;observedAt?:number;episode?:string};
 export type OpenMarketsAlertRequest={record:OpenMarketsAlertRecord;withSound:boolean;soundOn:boolean;volume:number;soundReady:boolean};
 export type OpenMarketsAlertResult={audio:boolean;needsAudioUnlock:boolean};
 export type OpenMarketsAlertEmitter=(request:OpenMarketsAlertRequest)=>OpenMarketsAlertResult;
@@ -197,16 +197,16 @@ export function OpenMarketsDashboard({active,pins,togglePin,onDeliverAlert}:{act
       // Un solo aviso por símbolo y evaluación; los motivos simultáneos se agrupan y prioriza el de sonido habilitado.
       const primary=triggered.find(entry=>entry.kind==='confirmado'||(entry.kind==='extensión'&&openingSound200))??triggered[0];
       const ordered=[primary,...triggered.filter(entry=>entry!==primary)];
-      emitAlert({symbol:item.symbol,source:'Apertura',type:ordered.map(entry=>entry.kind).join(' + '),value:Math.max(...ordered.map(entry=>entry.value)),text:`${item.symbol} · ${ordered.map(entry=>entry.label).join(' + ')} · ${time(primary.at)}`},ordered.some(entry=>entry.kind==='confirmado'||(entry.kind==='extensión'&&openingSound200)));
+      emitAlert({symbol:item.symbol,source:'Apertura',type:ordered.map(entry=>entry.kind).join(' + '),value:Math.max(...ordered.map(entry=>entry.value)),text:`${item.symbol} · ${ordered.map(entry=>entry.label).join(' + ')} · ${time(primary.at)}`,price:item.row.price,quoteAt:item.row.quoteAt??item.row.updatedAt,observedAt:primary.at,episode:`Apertura:${ordered.map(entry=>entry.kind).join('+')}`},ordered.some(entry=>entry.kind==='confirmado'||(entry.kind==='extensión'&&openingSound200)));
     }
   },[usActive,tab,openingRows,start,end,clock,emitAlert,openingVisual050,openingSound200]);
   useEffect(()=>{
     if(!live||!isBounceTab)return;
     for(const {reading} of bounceRows){if(!reading)continue;const key=`${tab}:${start}:${end}:${reading.symbol}`,previous=bounceAlertStates.current.get(key),result=advanceBounceAlert(previous,reading);
       bounceAlertStates.current.set(key,result.state);
-      if(previous&&result.triggered&&clock<=end)emitAlert({symbol:reading.symbol,source:'Rebotes',type:'rebote',value:reading.score,text:`${reading.symbol} - Señal de rebote activada - Puntuación ${reading.score}`});
+      if(previous&&result.triggered&&clock<=end)emitAlert({symbol:reading.symbol,source:'Rebotes',type:'rebote',value:reading.score,text:`${reading.symbol} - Señal de rebote activada - Puntuación ${reading.score}`,price:reading.currentPrice,quoteAt:rows[reading.symbol]?.quoteAt??clock,observedAt:clock,episode:'Rebotes:rebote'});
     }
-  },[live,tab,bounceRows,start,end,clock,emitAlert]);
+  },[live,tab,bounceRows,start,end,clock,emitAlert,rows]);
 
   const openingColumns:MarketColumn<OpeningRow>[]=[
     {key:'symbol',label:'Símbolo',value:r=>r.symbol,render:r=><a target="_blank" rel="noreferrer" className="font-semibold text-amber-200" href={`https://www.binance.com/en/trade/${r.symbol.slice(0,-4)}_USDT?type=spot`}>{r.symbol}</a>},

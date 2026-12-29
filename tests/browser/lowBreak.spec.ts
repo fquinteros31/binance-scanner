@@ -34,6 +34,7 @@ test('minimum panel detects a falling stock, persists periods and disables alert
   await page.clock.fastForward(11000);
   await expect(panel.getByText('7d · 14d · 30d · 60d · Rompió el mínimo', { exact: true })).toBeVisible();
   await expect(panel.getByRole('link', { name: 'MSTRBUSDT' })).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('binance_scanner_history') || '[]').some((entry: any) => entry.source === 'low-break' && entry.symbol === 'MSTRBUSDT'))).toBe(true);
   await panel.getByRole('spinbutton', { name: 'Período 1 (días) rompe mínimos bStocks', exact: true }).fill('9');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('bstocks_low_break_v1')!).days[0])).toBe(9);
   await panel.getByRole('checkbox', { name: 'Activar rompe mínimos bStocks' }).uncheck();

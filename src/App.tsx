@@ -19,7 +19,8 @@ import { sharedPins } from './utils/pins';
 import { mergeWatchList, partitionWatchSymbols } from './utils/watchLists';
 import { matchesMomentum, type MomentumFilter } from './utils/momentum';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig, SoundTone } from './types';
+import type { AlertReason, AlertSource, AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig, SoundTone } from './types';
+import { appendAlertHistory, buildAlertTrigger, deliveryDetailsFromPolicy, parseAlertHistory, type AlertHistoryInput } from './utils/alertHistory';
 import { deliveryFor, type AlertDelivery, type AlertEvent } from './utils/alertPolicy';
 import { FRESHNESS_MS, isQuoteFresh } from './utils/freshness';
 import { ALARM_PROPERTY, alarmEnabled, migrateSavedAlarm } from './utils/alarmSettings';
@@ -71,6 +72,7 @@ import { usePersistedPreference } from './services/usePersistedPreference';
 import { evaluateModuleCoin, normalizeSearchQuery, selectModuleCoins, type ModuleSelectorConfig, type SelectionExplanation as SelectionExplanationData } from './utils/moduleSelection';
 
 const scannerModules: ScannerModule[] = ['dips', 'pumps', 'bottoms', 'opportunities', 'pace'];
+const scannerModuleLabels: Record<ScannerModule, string> = { dips: 'Caídas', pumps: 'Subidas', bottoms: 'Mínimos', opportunities: 'Oportunidades', pace: 'Ritmos' };
 const dropMetrics = Object.keys(metricFields) as DropMetric[];
 const soundTones: SoundTone[] = ['siren', 'radar', 'sonar', 'chime', 'pulse', 'confirmation'];
 const soundDefaults: SoundConfig = { enabled: true, dipAlarmEnabled: true, pumpAlarmEnabled: true, bottomAlarmEnabled: true, opportunityAlarmEnabled: true, paceAlarmEnabled: true, volume: 0.5, tone: 'siren', pumpTone: 'chime', bottomTone: 'sonar', repeatIntervalSec: 0, muteAll: false };
@@ -193,7 +195,7 @@ export default function App() {
   const [opportunity, setOpportunity] = useState<OpportunityConfig>(() => readPreference('binance_scanner_opportunities', parseOpportunityPreference, opportunityDefaults));
   const [sound, setSound] = useState<SoundConfig>(() => readPreference('binance_scanner_sound', parseSoundPreference, soundDefaults));
   const [notifications, setNotifications] = useState<NotificationConfig>(() => readPreference('binance_scanner_notifications', parseNotificationPreference, notificationDefaults));
-  const [history, setHistory] = useState<AlertTrigger[]>(() => readPreference('binance_scanner_history', value => Array.isArray(value) ? value.slice(0, 100) as AlertTrigger[] : undefined, []));
+  const [history, setHistory] = useState<AlertTrigger[]>(() => readPreference('binance_scanner_history', value => Array.isArray(value) ? parseAlertHistory(value) : undefined, []));
   const [columns, setColumns] = useState<ColumnSettings>(() => { const columnDefaults = { periods: { dips: filter.selectedMetrics, pumps: pump.metrics, bottoms: [], opportunities: opportunity.metrics, pace: ['5mChange', '15mChange', '1hChange'] as DropMetric[] }, bottoms: bottom.timeframes }; return readPreference('binance_scanner_columns', value => columnSettings(value, columnDefaults), columnSettings(undefined, columnDefaults)); });
   usePersistedPreference('binance_scanner_columns', columns);
   const [dropFilter, setDropFilter] = useState<DropKind | 'all'>('all');
@@ -207,6 +209,9 @@ export default function App() {
   usePersistedPreference('binance_scanner_view', viewByModule);
   const [selected, setSelected] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false), [historyOpen, setHistoryOpen] = useState(false), [plannerOpen, setPlannerOpen] = useState(false), [simulatorSnapshot, setSimulatorSnapshot] = useState<SimulatorSnapshot | null>(null);
+  const [historyUnread, setHistoryUnread] = useState(0);
+  const historyRef = useRef(history); historyRef.current = history;
+  const historyOpenRef = useRef(historyOpen); historyOpenRef.current = historyOpen;
   const [search, setSearch] = useState(filter.searchQuery);
   const [hasLoadedScanner, setHasLoadedScanner] = useState(false);
   const [pins, setPins] = useState<string[]>(() => readPreference('binance_scanner_pins', value => Array.isArray(value) ? sharedPins(value) : undefined, []));
@@ -359,23 +364,42 @@ export default function App() {
   const lastSound = useRef(-Infinity);
   const soundRef = useRef(sound); soundRef.current = sound;
   const notificationsRef = useRef(notifications); notificationsRef.current = notifications;
-  // Emisor central: todos los detectores pasan por la política de canales (silencio global incluido).
-  const deliverAlert = useCallback((event: AlertEvent, request: { title?: string; body?: string; tag?: string; tone?: SoundTone; volume?: number; familyAudioEnabled?: boolean; soundAllowed?: boolean; replaceAudio?: boolean } = {}): AlertDelivery => {
+  const appendHistory = useCallback((incoming: AlertTrigger[]) => {
+    const result = appendAlertHistory(historyRef.current, incoming);
+    if (result.added.length) {
+      historyRef.current = result.history;
+      setHistory(result.history);
+      if (!historyOpenRef.current) setHistoryUnread(count => count + result.added.length);
+    }
+    return result;
+  }, []);
+  // Emisor central D01: todos los detectores pasan por la política de canales y dejan su entrega en el historial unificado.
+  const deliverAlert = useCallback((event: AlertEvent, request: { title?: string; body?: string; tag?: string; tone?: SoundTone; volume?: number; familyAudioEnabled?: boolean; soundAllowed?: boolean; replaceAudio?: boolean; recordOnly?: string[]; history?: AlertHistoryInput | AlertHistoryInput[] } = {}): AlertDelivery => {
     const currentSound = soundRef.current, currentNotifications = notificationsRef.current;
     const now = Date.now();
-    const permission = typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported';
-    const delivery = deliveryFor(event, {
-      sound: currentSound, notifications: currentNotifications, notificationPermission: permission,
-      familyAudioEnabled: request.familyAudioEnabled, soundAllowed: request.soundAllowed, soundCooldownMs: 10_000,
-    }, now, lastSound.current);
-    if (delivery.audio) {
-      if (request.replaceAudio) stopAlertSounds();
-      playAlertSound(request.tone ?? currentSound.tone, request.volume ?? currentSound.volume);
-      lastSound.current = now;
+    let delivery: AlertDelivery;
+    if (request.recordOnly) {
+      delivery = { record: true, visual: true, audio: false, notification: false, vibration: false, suppressedBy: [...request.recordOnly] };
+    } else {
+      const permission = typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported';
+      delivery = deliveryFor(event, {
+        sound: currentSound, notifications: currentNotifications, notificationPermission: permission,
+        familyAudioEnabled: request.familyAudioEnabled, soundAllowed: request.soundAllowed, soundCooldownMs: 10_000,
+      }, now, lastSound.current);
+      if (delivery.audio) {
+        if (request.replaceAudio) stopAlertSounds();
+        playAlertSound(request.tone ?? currentSound.tone, request.volume ?? currentSound.volume);
+        lastSound.current = now;
+      }
+      if (delivery.notification && request.title) sendPushNotification(request.title, { body: request.body, tag: request.tag }, delivery.vibration);
     }
-    if (delivery.notification && request.title) sendPushNotification(request.title, { body: request.body, tag: request.tag }, delivery.vibration);
+    if (request.history) {
+      const summary = deliveryDetailsFromPolicy(delivery);
+      const inputs = Array.isArray(request.history) ? request.history : [request.history];
+      appendHistory(inputs.map(input => buildAlertTrigger(input, summary, now)));
+    }
     return delivery;
-  }, []);
+  }, [appendHistory]);
   // Mercados abiertos conserva su volumen, interruptor y desbloqueo propios, pero decide el emisor global.
   const deliverOpenMarketsAlert = useCallback((request: OpenMarketsAlertRequest): OpenMarketsAlertResult => {
     const { record, withSound, soundOn, volume, soundReady } = request;
@@ -383,7 +407,16 @@ export default function App() {
     const audioUsable = audioRequested && soundReady && alertAudioReady();
     const delivery = deliverAlert(
       { family: 'open-markets', kind: record.type, symbol: record.symbol, module: record.source },
-      { title: `${record.symbol} · ${record.source} · ${record.type}`, body: record.text, tag: `open-markets-${record.source}-${record.symbol}-${record.type}`, tone: 'confirmation', volume: volume / 100, familyAudioEnabled: audioUsable },
+      {
+        title: `${record.symbol} · ${record.source} · ${record.type}`, body: record.text, tag: `open-markets-${record.source}-${record.symbol}-${record.type}`, tone: 'confirmation', volume: volume / 100, familyAudioEnabled: audioUsable,
+        history: {
+          source: 'open-markets', sourceLabel: `Mercados abiertos · ${record.source}`, module: 'markets', kind: 'open-markets',
+          symbol: record.symbol, observedAt: record.observedAt ?? Date.now(), quoteAt: record.quoteAt,
+          episode: record.episode ?? `${record.source}:${record.type}`,
+          reasons: [{ code: 'open-markets', label: `${record.source} · ${record.type}` }],
+          priceAtTrigger: record.price, currentPrice: record.price,
+        },
+      },
     );
     return { audio: delivery.audio, needsAudioUnlock: audioRequested && soundReady && !audioUsable };
   }, [deliverAlert]);
@@ -453,7 +486,7 @@ export default function App() {
     const text=`${event.symbol} · caída rápida ${Math.abs(event.dropPct).toFixed(2)}% en ${event.seconds<60?`${event.seconds} s`:`${Math.round(event.seconds/60)} min`}${event.priorRisePct===undefined?'':` · subida previa ${event.priorMinutes} min ${event.priorRisePct.toFixed(2)}%`}`;
     setRapidDrops(old=>[{...event,group},...old.filter(item=>item.symbol!==event.symbol||item.group!==group)].filter(item=>Date.now()-item.at<rapidDropSettingsRef.current[item.group].retentionMinutes*60000));
     setRowAlerts(old=>({...old,[event.symbol]:{at:Date.now(),reason:text,kind:'risk'}}));
-    deliverAlert({family:'rapid-drop',kind:'drop',symbol:event.symbol},{title:text,body:'Caída observada en Binance Spot. La causa y un posible rebote no están confirmados.',tag:`rapid-drop-${event.symbol}`});
+    deliverAlert({family:'rapid-drop',kind:'drop',symbol:event.symbol},{title:text,body:'Caída observada en Binance Spot. La causa y un posible rebote no están confirmados.',tag:`rapid-drop-${event.symbol}`,history:{source:'rapid-drop',sourceLabel:`Caídas rápidas · ${group==='bstocks'?'bStocks':'Cripto'}`,kind:'rapid-drop',symbol:event.symbol,observedAt:event.at,quoteAt:event.at,episode:`rapid-drop:${group}`,reasons:[{code:'rapid-drop',label:`Caída rápida ${Math.abs(event.dropPct).toFixed(2)}% en ${event.seconds<60?`${event.seconds} s`:`${Math.round(event.seconds/60)} min`}`}],priceAtTrigger:event.price,currentPrice:event.price,dropPercent:event.dropPct,highPrice24h:event.peakPrice}});
   };
   const rapidDropHandler=useRef(onRapidDrop);rapidDropHandler.current=onRapidDrop;
   const onRapidRise=(event:RapidRiseEvent,group:RapidDropGroup)=>{
@@ -463,7 +496,7 @@ export default function App() {
     const text=`${event.symbol} · subida rápida ${event.risePct.toFixed(2)}% en ${event.seconds<60?`${event.seconds} s`:`${Math.round(event.seconds/60)} min`}${event.priorRisePct===undefined?'':` · subida previa ${event.priorMinutes} min ${event.priorRisePct.toFixed(2)}%`}`;
     setRapidRises(old=>[{...event,group},...old.filter(item=>item.symbol!==event.symbol||item.group!==group)].filter(item=>Date.now()-item.at<rapidRiseSettingsRef.current[item.group].retentionMinutes*60000));
     setRowAlerts(old=>({...old,[event.symbol]:{at:Date.now(),reason:text,kind:'movement'}}));
-    deliverAlert({family:'rapid-rise',kind:'rise',symbol:event.symbol},{title:text,body:'Subida observada en Binance Spot tras un período de rango limitado. No confirma continuidad.',tag:`rapid-rise-${event.symbol}`});
+    deliverAlert({family:'rapid-rise',kind:'rise',symbol:event.symbol},{title:text,body:'Subida observada en Binance Spot tras un período de rango limitado. No confirma continuidad.',tag:`rapid-rise-${event.symbol}`,history:{source:'rapid-rise',sourceLabel:`Subidas rápidas · ${group==='bstocks'?'bStocks':'Cripto'}`,kind:'rapid-rise',symbol:event.symbol,observedAt:event.at,quoteAt:event.at,episode:`rapid-rise:${group}`,reasons:[{code:'rapid-rise',label:`Subida rápida ${event.risePct.toFixed(2)}% en ${event.seconds<60?`${event.seconds} s`:`${Math.round(event.seconds/60)} min`}`}],priceAtTrigger:event.price,currentPrice:event.price,dropPercent:event.risePct}});
   };
   const rapidRiseHandler=useRef(onRapidRise);rapidRiseHandler.current=onRapidRise;
   useEffect(()=>{
@@ -493,9 +526,13 @@ export default function App() {
   const riskAlarm=useCallback((text:string)=>{
     if(!riskEnabled)return;
     const now=Date.now();setTargetNotice({text,at:now});
-    setRowAlerts(previous=>{const next={...previous};for(const symbol in next)if(now-next[symbol].at>=20000)delete next[symbol];for(const part of text.split('|')){const match=part.trim().match(/^([A-Z0-9]+USDT):\s*(.+)$/);if(match)next[match[1]]={at:now,reason:match[2],kind:'risk'};}return next;});
-    deliverAlert({family:'risk',symbol:text.split(':')[0]?.trim()},{title:text,body:'Aviso de riesgo del módulo activo.',tag:`risk-${now}`});
-  },[riskEnabled,deliverAlert]);
+    const riskSource:AlertSource=bstocksActive?'bstocks':watchActive?'watch':'scanner';
+    const riskLabel=bstocksActive?'bStocks':watchActive?'Mi seguimiento':scannerModuleLabels[activeModule];
+    const parts=text.split('|').map(part=>part.trim()).filter(Boolean);
+    setRowAlerts(previous=>{const next={...previous};for(const symbol in next)if(now-next[symbol].at>=20000)delete next[symbol];for(const part of parts){const match=part.match(/^([A-Z0-9]+USDT):\s*(.+)$/);if(match)next[match[1]]={at:now,reason:match[2],kind:'risk'};}return next;});
+    const history=parts.flatMap<AlertHistoryInput>(part=>{const match=part.match(/^([A-Z0-9]+USDT):\s*(.+)$/);if(!match)return [];const [,symbol,reason]=match,coin=market.coins.find(c=>c.symbol===symbol);return [{source:riskSource,sourceLabel:riskLabel,module:riskSource==='scanner'?activeModule:riskSource,kind:'risk',symbol,baseAsset:coin?.baseAsset,quoteAsset:coin?.quoteAsset,observedAt:now,quoteAt:coin?.priceUpdatedAt,episode:`risk:${riskSource}`,reasons:[{code:'risk',label:reason}],priceAtTrigger:coin?.lastPrice,currentPrice:coin?.lastPrice,dropPercent:coin?.priceChangePercent,highPrice24h:coin?.highPrice24h,lowPrice24h:coin?.lowPrice24h,volumeUSDT:coin?.quoteVolume24h,reboundPercent:coin?.reboundFromLowPercent}];});
+    deliverAlert({family:'risk',symbol:text.split(':')[0]?.trim()},{title:text,body:'Aviso de riesgo del módulo activo.',tag:`risk-${now}`,history});
+  },[riskEnabled,deliverAlert,bstocksActive,watchActive,activeModule,market.coins]);
   useEffect(()=>{tradeJournal.quotes(market.coins.map(c=>({symbol:c.symbol,price:c.lastPrice,at:c.priceUpdatedAt??0})),Date.now());},[market.coins,market.now]);
   useEffect(()=>{const save=()=>tradeJournal.save();window.addEventListener('pagehide',save);return()=>{save();window.removeEventListener('pagehide',save);};},[]);
   useEffect(()=>{
@@ -540,35 +577,61 @@ export default function App() {
     const unusualRows=unusualUniverse.map(c=>({...c,unusual:unusualForMode(c.unusual,unusualMode)}));
     const unusual = new Set(unusualTracker.current.update(`${activeModule}:${unusualMode}`, unusualRows, observedAt));
     if (!confirmed.size && !moving.size && !unusual.size) return;
-    // One event per coin, even when several reasons become valid together.
-    const events: AlertTrigger[] = liveRows.filter(c => confirmed.has(c.symbol) || moving.has(c.symbol) || unusual.has(c.symbol)).map(c => ({
-      id: `${confirmed.has(c.symbol) ? 'confirmation' : unusual.has(c.symbol) ? 'unusual' : 'movement'}-${activeModule}-${c.symbol}-${observedAt}`, kind: confirmed.has(c.symbol) ? 'confirmation' : unusual.has(c.symbol) ? 'unusual' : 'movement', module: activeModule,
-      symbol: c.symbol, baseAsset: c.baseAsset, quoteAsset: c.quoteAsset, timestamp: observedAt,
-      priceAtTrigger: c.lastPrice, currentPrice: c.lastPrice, entryReference: confirmed.has(c.symbol) ? entryPlan(c, activeModule, bottom.timeframes, observedAt).levels[0]?.price : undefined,
-      unusualWindows: unusual.has(c.symbol) ? unusualForMode(c.unusual,unusualMode)?.events : undefined,
-      movementRange: moving.has(c.symbol) ? c.observedPace?.range : undefined, movementNet: moving.has(c.symbol) ? c.observedPace?.net : undefined,
-      dropPercent: c.priceChangePercent, dropMetric: '24hChange', highPrice24h: c.highPrice24h, lowPrice24h: c.lowPrice24h,
-      volumeUSDT: c.quoteVolume24h, reboundPercent: c.reboundFromLowPercent, isNew: true,
-    }));
-    setHistory(h => [...events, ...h].slice(0, 100));
-    const enabled = events.filter(e => (e.kind === 'confirmation' && confirmationEnabled) || (e.movementRange !== undefined && movementEnabled) || !!e.unusualWindows?.length);
-    if (!enabled.length || !alarms[activeModule]) return;
+    // Un evento por moneda; todos los motivos válidos en la misma transición comparten entrada.
+    const events = liveRows.filter(c => confirmed.has(c.symbol) || moving.has(c.symbol) || unusual.has(c.symbol)).map(c => {
+      const isConfirmed = confirmed.has(c.symbol), isMoving = moving.has(c.symbol), isUnusual = unusual.has(c.symbol);
+      const unusualWindows = isUnusual ? unusualForMode(c.unusual, unusualMode)?.events : undefined;
+      const kind = isConfirmed ? 'confirmation' : isUnusual ? 'unusual' : 'movement';
+      const reasons: AlertReason[] = [];
+      if (isConfirmed) reasons.push({ code: 'confirmation', label: 'Entrada confirmada' });
+      if (isUnusual) reasons.push({ code: 'unusual', label: 'Movimiento inusual' });
+      if (isMoving) reasons.push({ code: 'movement', label: 'Movimiento observado', detail: c.observedPace ? `rango ${c.observedPace.range.toFixed(2)}% en ~60 s` : undefined });
+      const enabled = (isConfirmed && confirmationEnabled) || (isMoving && movementEnabled) || isUnusual;
+      const history: AlertHistoryInput = {
+        id: `${kind}-${activeModule}-${c.symbol}-${observedAt}`, source: 'scanner', sourceLabel: scannerModuleLabels[activeModule], module: activeModule, kind,
+        symbol: c.symbol, baseAsset: c.baseAsset, quoteAsset: c.quoteAsset, observedAt, quoteAt: c.priceUpdatedAt, episode: `${activeModule}:${kind}`, reasons,
+        priceAtTrigger: c.lastPrice, currentPrice: c.lastPrice, entryReference: isConfirmed ? entryPlan(c, activeModule, bottom.timeframes, observedAt).levels[0]?.price : undefined,
+        unusualWindows, movementRange: isMoving ? c.observedPace?.range : undefined, movementNet: isMoving ? c.observedPace?.net : undefined,
+        dropPercent: c.priceChangePercent, dropMetric: '24hChange', highPrice24h: c.highPrice24h, lowPrice24h: c.lowPrice24h,
+        volumeUSDT: c.quoteVolume24h, reboundPercent: c.reboundFromLowPercent, isNew: true,
+      };
+      return { kind, symbol: c.symbol, enabled, history, unusualWindows, movementRange: history.movementRange, movementNet: history.movementNet };
+    });
+    const enabled = events.filter(event => event.enabled);
+    if (!enabled.length || !alarms[activeModule]) {
+      for (const event of events) {
+        const suppressedBy = event.enabled ? ['moduleAlarmOff'] : alarms[activeModule] ? ['kindDisabled'] : ['kindDisabled', 'moduleAlarmOff'];
+        deliverAlert(
+          { family: event.kind === 'confirmation' ? 'confirmation' : event.kind === 'unusual' ? 'unusual' : 'movement', module: activeModule, symbol: event.symbol },
+          { recordOnly: suppressedBy, history: event.history },
+        );
+      }
+      return;
+    }
     const hasConfirmation = enabled.some(e => e.kind === 'confirmation' && confirmationEnabled);
-    const describe = (e: AlertTrigger) => e.kind === 'confirmation' && confirmationEnabled ? `Entrada confirmada: ${e.symbol}` : e.unusualWindows?.length ? `Movimiento inusual: ${e.symbol} · ${e.unusualWindows.map(w => `${w.period} ${w.change >= 0 ? '+' : ''}${w.change.toFixed(2)}%${w.context ? ' · ' + w.context.label : ''}`).join(' · ')}` : `Movimiento observado · últimos 60 s: ${e.symbol} · rango ${e.movementRange!.toFixed(2)}% · ${Math.abs(e.movementNet ?? 0) < 0.02 ? 'oscilando' : e.movementNet! > 0 ? 'subiendo' : 'bajando'}`;
+    const describe = (e: typeof events[number]) => e.kind === 'confirmation' && confirmationEnabled ? `Entrada confirmada: ${e.symbol}` : e.unusualWindows?.length ? `Movimiento inusual: ${e.symbol} · ${e.unusualWindows.map(w => `${w.period} ${w.change >= 0 ? '+' : ''}${w.change.toFixed(2)}%${w.context ? ' · ' + w.context.label : ''}`).join(' · ')}` : `Movimiento observado · últimos 60 s: ${e.symbol} · rango ${e.movementRange!.toFixed(2)}% · ${Math.abs(e.movementNet ?? 0) < 0.02 ? 'oscilando' : e.movementNet! > 0 ? 'subiendo' : 'bajando'}`;
     setRowAlerts(previous=>{const next={...previous};for(const symbol in next)if(observedAt-next[symbol].at>=20000)delete next[symbol];for(const event of enabled)next[event.symbol]={at:observedAt,reason:describe(event),kind:event.kind==='confirmation'?'confirmation':event.unusualWindows?.length?'unusual':'movement'};return next;});
     setNotice({ message: enabled.map(describe).join(' | '), at: observedAt, movement: !hasConfirmation });
     const tone = hasConfirmation ? 'confirmation' : soundRef.current.tone;
-    enabled.forEach((event, index) => {
+    let deliveredIndex = 0;
+    for (const event of events) {
+      const family = event.kind === 'confirmation' ? 'confirmation' : event.kind === 'unusual' ? 'unusual' : 'movement';
+      if (!event.enabled) {
+        deliverAlert({ family, module: activeModule, symbol: event.symbol }, { recordOnly: ['kindDisabled'], history: event.history });
+        continue;
+      }
       deliverAlert(
-        { family: event.kind === 'confirmation' ? 'confirmation' : event.unusualWindows?.length ? 'unusual' : 'movement', module: activeModule, symbol: event.symbol },
+        { family, module: activeModule, symbol: event.symbol },
         {
           title: describe(event),
           body: event.kind === 'confirmation' && confirmationEnabled ? 'Condiciones técnicas verificadas. Revisa el precio y la invalidación.' : event.unusualWindows?.length ? 'Movimiento superior a su umbral habitual. Revisa la dirección y los niveles de entrada.' : 'Rango observado de al menos 0,5% en aproximadamente un minuto. Puede ser subida, caída u oscilación; no es confirmación de compra.',
           tag: `signal-${activeModule}-${event.symbol}`, tone,
-          ...(index === 0 ? { replaceAudio: true } : {}),
+          ...(deliveredIndex === 0 ? { replaceAudio: true } : {}),
+          history: event.history,
         },
       );
-    });
+      deliveredIndex++;
+    }
   }, [watchRows, market.coins, unusualUniverse, activeModule, bottom.timeframes, market.now, confirmationEnabled, movementEnabled, unusualModes, deliverAlert, alarms[activeModule], bstocksActive, watchActive,reportsActive,marketsActive]);
 
   const onSort = (field: string, requestedOrder?: 'asc' | 'desc') => {
@@ -599,9 +662,8 @@ export default function App() {
   }, [selectedCoin, selection, selectorConfig, matches, activePins, unusualVisible]);
   const specialAlarm = (text: string, hits: {symbol:string;reading:import('./utils/unusual').UnusualReading}[], scope:'watch'|'bstocks') => {
     const now=Date.now();setTargetNotice({text,at:now});
-    const events:AlertTrigger[]=hits.flatMap(hit=>{const c=market.coins.find(c=>c.symbol===hit.symbol);return c?[{id:`unusual-${scope}-${c.symbol}-${now}`,kind:'unusual' as const,module:scope,symbol:c.symbol,baseAsset:c.baseAsset,quoteAsset:c.quoteAsset,timestamp:now,priceAtTrigger:c.lastPrice,currentPrice:c.lastPrice,unusualWindows:hit.reading.events,dropPercent:c.priceChangePercent,dropMetric:'24hChange' as const,highPrice24h:c.highPrice24h,lowPrice24h:c.lowPrice24h,volumeUSDT:c.quoteVolume24h,reboundPercent:c.reboundFromLowPercent,isNew:true}]:[];});
-    setHistory(old=>[...events,...old].slice(0,100));
-    deliverAlert({family:'unusual-watch',module:scope},{title:text,body:'Movimiento fuera del umbral seleccionado. Revisa el período y el rebote por separado.',tag:`unusual-${scope}`});
+    const history:AlertHistoryInput[]=hits.flatMap(hit=>{const c=market.coins.find(c=>c.symbol===hit.symbol);return c?[{id:`unusual-${scope}-${c.symbol}-${now}`,source:scope==='watch'?'watch':'bstocks',sourceLabel:scope==='watch'?'Mi seguimiento':'bStocks',kind:'unusual',module:scope,symbol:c.symbol,baseAsset:c.baseAsset,quoteAsset:c.quoteAsset,observedAt:now,quoteAt:c.priceUpdatedAt,episode:`unusual:${scope}`,reasons:[{code:'unusual',label:'Movimiento inusual'}],priceAtTrigger:c.lastPrice,currentPrice:c.lastPrice,unusualWindows:hit.reading.events,dropPercent:c.priceChangePercent,highPrice24h:c.highPrice24h,lowPrice24h:c.lowPrice24h,volumeUSDT:c.quoteVolume24h,reboundPercent:c.reboundFromLowPercent,isNew:true}]:[];});
+    deliverAlert({family:'unusual-watch',module:scope},{title:text,body:'Movimiento fuera del umbral seleccionado. Revisa el período y el rebote por separado.',tag:`unusual-${scope}`,history});
   };
   const button = 'rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs hover:border-amber-300/60';
   const monitorEvents: MonitorEventSummary[] = [];
@@ -629,7 +691,7 @@ export default function App() {
   return <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
     <a href="#resultados" className="skip-link">Saltar a resultados</a>
     {storageDisabled && <p role="status" data-testid="storage-session-notice" className="mx-3 mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{STORAGE_SESSION_MESSAGE}</p>}
-    <AppHeader feedLabel={market.feedStatus?.label ?? 'Actualización REST cada 10 s'} live={market.feedStatus?.kind === 'live'} marketsActive={marketsActive} pairs={market.coins.length} lastValidAt={market.feedStatus?.lastValidMessageAt ?? market.feedStatus?.lastRestAt ?? market.feedStatus?.connectedAt} now={market.now} pauseLabel={rateLimit.blocked ? pauseLabel : undefined} rateLimited={rateLimit.blocked} sound={sound} historyCount={history.length} onToggleMute={() => setSound(s => { const muteAll = !s.muteAll; if (muteAll) { stopAlertSounds(); try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(0); } catch { /* vibración opcional */ } } return { ...s, muteAll }; })} onOpenSettings={() => setSettingsOpen(true)} onOpenHistory={() => setHistoryOpen(true)} onOpenPlanner={() => { setSimulatorSnapshot(null); setPlannerOpen(true); }} onPlayTest={() => playAlertSound(sound.tone, sound.volume)} />
+    <AppHeader feedLabel={market.feedStatus?.label ?? 'Actualización REST cada 10 s'} live={market.feedStatus?.kind === 'live'} marketsActive={marketsActive} pairs={market.coins.length} lastValidAt={market.feedStatus?.lastValidMessageAt ?? market.feedStatus?.lastRestAt ?? market.feedStatus?.connectedAt} now={market.now} pauseLabel={rateLimit.blocked ? pauseLabel : undefined} rateLimited={rateLimit.blocked} sound={sound} historyCount={history.length} onToggleMute={() => setSound(s => { const muteAll = !s.muteAll; if (muteAll) { stopAlertSounds(); try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(0); } catch { /* vibración opcional */ } } return { ...s, muteAll }; })} onOpenSettings={() => setSettingsOpen(true)} historyUnread={historyUnread} onOpenHistory={() => { setHistoryUnread(0); setHistoryOpen(true); }} onOpenPlanner={() => { setSimulatorSnapshot(null); setPlannerOpen(true); }} onPlayTest={() => playAlertSound(sound.tone, sound.volume)} />
     <main className="min-w-0 px-3 sm:px-6 lg:px-8 py-5 space-y-4">
       <MarketOverview />
       <ModuleSelector destination={destination} lastScannerModule={lastScannerModule} onNavigate={navigate} count={matches.length} alarms={alarms} onToggleAlarm={toggleAlarm} />
@@ -651,7 +713,7 @@ export default function App() {
           <LowBreakPanel active={marketsActive} symbols={bstockSymbols} onVisibleEvents={setLowBreakEvents} onEnabledChange={setLowBreakEnabled} onAlert={event=>{
             const text=`${event.symbol} · ${event.days}d · ${event.kind==='cerca'?'cerca del mínimo':`${event.kind} el mínimo`} · distancia ${event.distance.toFixed(2)}%`;
             setRowAlerts(old=>({...old,[event.symbol]:{at:event.at,reason:text,kind:'risk'}}));
-            deliverAlert({family:'low-break',symbol:event.symbol},{title:text,body:`Precio ${event.price} · mínimo ${event.low} · caída desde cierre de última hora ${event.fallPct.toFixed(2)}%`,tag:`low-break-${event.symbol}-${event.days}`});
+            deliverAlert({family:'low-break',symbol:event.symbol},{title:text,body:`Precio ${event.price} · mínimo ${event.low} · caída desde cierre de última hora ${event.fallPct.toFixed(2)}%`,tag:`low-break-${event.symbol}-${event.days}`,history:{source:'low-break',sourceLabel:'Mínimos · bStocks',module:'markets',kind:'low-break',symbol:event.symbol,observedAt:event.at,quoteAt:event.at,episode:`low-break:${event.days}:${event.kind}`,reasons:[{code:'low-break',label:`Mínimo ${event.days}d · ${event.kind==='cerca'?'cerca del mínimo':`${event.kind} el mínimo`}`,detail:`distancia ${event.distance.toFixed(2)}%`}],priceAtTrigger:event.price,currentPrice:event.price,dropPercent:event.fallPct,lowPrice24h:event.low}});
           }}/>
         </div>
       </div>
@@ -716,7 +778,7 @@ export default function App() {
     <StickyTableHeaders />
     <CoinDetailModal module={activeModule} timeframes={bottom.timeframes} coin={selectedCoin} explanation={selectedWhy} onSimulate={snapshot => { setSimulatorSnapshot(snapshot); setPlannerOpen(true); }} onClose={() => setSelected(null)} />
     <AlertSettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} soundConfig={sound} setSoundConfig={setSound} notificationConfig={notifications} setNotificationConfig={setNotifications} />
-    <AlertHistoryDrawer isOpen={historyOpen} onClose={() => setHistoryOpen(false)} alerts={history} currentCoins={market.coins} onClearHistory={() => setHistory([])} onSelectCoin={c => setSelected(c.symbol)} />
+    <AlertHistoryDrawer isOpen={historyOpen} onClose={() => setHistoryOpen(false)} alerts={history} currentCoins={market.coins} onClearHistory={() => { setHistory([]); setHistoryUnread(0); historyRef.current = []; }} onSelectCoin={c => setSelected(c.symbol)} />
     <OrderSimulatorModal isOpen={plannerOpen} onClose={() => setPlannerOpen(false)} snapshot={simulatorSnapshot} currentQuote={simulatorLiveQuote} />
   </div>;
 }

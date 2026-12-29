@@ -18,7 +18,7 @@ import { accumulatedColumn,type AccumulatedSnapshot } from './accumulatedDays';
 type Group='CRYPTO'|'BSTOCKS';
 type Row={symbol:string;reading?:PremarketReading;session?:SessionMetrics;error?:string};
 type Column={key:string;label:string;value:(row:Row)=>SortValue;render:(row:Row)=>ReactNode};
-export type PremarketNotice={symbol:string;source:'Premarket';type:PremarketAlertKind;value:number;text:string};
+export type PremarketNotice={symbol:string;source:'Premarket';type:PremarketAlertKind;value:number;text:string;price?:number;quoteAt?:number;observedAt?:number;episode?:string};
 type RecentAlert={symbol:string;source:string;at:number};
 const button='rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs hover:border-amber-400';
 const pct=(value?:number)=>value===undefined||!Number.isFinite(value)?'—':`${value>=0?'+':''}${value.toFixed(2)}%`;
@@ -93,10 +93,11 @@ export function PremarketDashboard({rows,availableStocks,now,lastDrops,alertStat
       alertStates.current.set(key,result.state);
       for(const kind of result.alerts){const value=kind==='caída'?row.reading.dropFromEventPeakPct??0:kind==='recuperación'?row.reading.recoveryPct??0:row.reading.dynamicLowPrice??0;
         const text=kind==='caída'?`${row.symbol} - caída relevante ${pct(value)} - VIGILAR`:kind==='recuperación'?`${row.symbol} - recuperación ${pct(value)} desde mínimo - REVISAR ENTRADA`:`${row.symbol} - nuevo mínimo - recuperación reiniciada`;
-        onAlert({symbol:row.symbol,source:'Premarket',type:kind,value,text});
+        const marketRow=rows[row.symbol];
+        onAlert({symbol:row.symbol,source:'Premarket',type:kind,value,text,price:marketRow?.price,quoteAt:marketRow?.quoteAt??marketRow?.updatedAt,observedAt:now,episode:`Premarket:${kind}`});
       }
     }
-  },[allRows,start,end,now,dropAlert,recoveryAlert,alertStates,onAlert,visible]);
+  },[allRows,start,end,now,dropAlert,recoveryAlert,alertStates,onAlert,visible,rows]);
 
   const saveCrypto=(symbols:string[])=>{setCryptoSymbols(symbols);save('premarket_crypto_symbols',symbols);};
   const saveReference=(symbol:string,reference:CryptoReference)=>setReferences(old=>{const next={...old,[symbol]:reference};save('premarket_references',next);return next;});
