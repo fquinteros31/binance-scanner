@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { readPreference } from '../services/preferences';
+import { usePersistedPreference } from '../services/usePersistedPreference';
 import { lowPeriods, type LowPeriod, type WindowLows } from '../utils/rollingLows';
 export function useLowColumns(key: string) {
-  const [selected, setSelected] = useState<LowPeriod[]>(() => { try { const v = JSON.parse(localStorage.getItem(key) ?? '[]'); return lowPeriods.filter(p => Array.isArray(v) && v.includes(p)); } catch { return []; } });
-  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(selected)); } catch {} }, [key, selected]);
+  const [selected, setSelected] = useState<LowPeriod[]>(() => readPreference(key, value => Array.isArray(value) ? lowPeriods.filter(p => value.includes(p)) : undefined, []));
+  usePersistedPreference(key, selected);
   return [selected, setSelected] as const;
 }
 export function LowColumns({ selected, onChange }: { selected: LowPeriod[]; onChange: (v: LowPeriod[]) => void }) {

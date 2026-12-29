@@ -18,7 +18,7 @@ import type { DropKind } from './utils/dropContext';
 import { sharedPins } from './utils/pins';
 import { mergeWatchList, partitionWatchSymbols } from './utils/watchLists';
 import { matchesMomentum, type MomentumFilter } from './utils/momentum';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig, SoundTone } from './types';
 import { deliveryFor, type AlertDelivery, type AlertEvent } from './utils/alertPolicy';
 import { FRESHNESS_MS, isQuoteFresh } from './utils/freshness';
@@ -66,17 +66,110 @@ import type { LowBreakEvent } from './utils/lowBreak';
 import { getScreenCapabilities, initialScreen, initialScannerModule, type Destination } from './navigation';
 import { Button } from './components/ui/Button';
 import { AsyncState } from './components/ui/AsyncState';
+import { asRecord, pickBoolean, pickEnumArray, pickNumber, pickString, readPreference, subscribePreferences, storageUnavailable, writePreference, STORAGE_SESSION_MESSAGE } from './services/preferences';
+import { usePersistedPreference } from './services/usePersistedPreference';
 import { evaluateModuleCoin, normalizeSearchQuery, selectModuleCoins, type ModuleSelectorConfig, type SelectionExplanation as SelectionExplanationData } from './utils/moduleSelection';
 
-function read<T>(key: string, fallback: T): T {
-  try { const raw = localStorage.getItem(key); return raw ? { ...fallback, ...JSON.parse(raw) } : fallback; } catch { return fallback; }
+const scannerModules: ScannerModule[] = ['dips', 'pumps', 'bottoms', 'opportunities', 'pace'];
+const dropMetrics = Object.keys(metricFields) as DropMetric[];
+const soundTones: SoundTone[] = ['siren', 'radar', 'sonar', 'chime', 'pulse', 'confirmation'];
+const soundDefaults: SoundConfig = { enabled: true, dipAlarmEnabled: true, pumpAlarmEnabled: true, bottomAlarmEnabled: true, opportunityAlarmEnabled: true, paceAlarmEnabled: true, volume: 0.5, tone: 'siren', pumpTone: 'chime', bottomTone: 'sonar', repeatIntervalSec: 0, muteAll: false };
+const notificationDefaults: NotificationConfig = { browserPushEnabled: false, vibrateMobile: false, notifyOnNewDip: true, notifyOnRebound: false, minDropForPush: -10 };
+function parseSoundPreference(value: unknown): SoundConfig | undefined {
+  const r = asRecord(value); if (!r) return undefined;
+  const base: SoundConfig = {
+    enabled: pickBoolean(r.enabled, true), dipAlarmEnabled: pickBoolean(r.dipAlarmEnabled, true), pumpAlarmEnabled: pickBoolean(r.pumpAlarmEnabled, true),
+    bottomAlarmEnabled: pickBoolean(r.bottomAlarmEnabled, true), opportunityAlarmEnabled: pickBoolean(r.opportunityAlarmEnabled, true),
+    volume: pickNumber(r.volume, 0.5, 0, 1), tone: pickString(r.tone, 'siren', soundTones), pumpTone: pickString(r.pumpTone, 'chime', soundTones),
+    bottomTone: pickString(r.bottomTone, 'sonar', soundTones), repeatIntervalSec: pickNumber(r.repeatIntervalSec, 0, 0, 3600), muteAll: pickBoolean(r.muteAll, false),
+  };
+  const migrated = migrateSavedAlarm({ opportunityAlarmEnabled: base.opportunityAlarmEnabled, paceAlarmEnabled: typeof r.paceAlarmEnabled === 'boolean' ? r.paceAlarmEnabled : undefined });
+  return { ...base, ...migrated };
+}
+function parseNotificationPreference(value: unknown): NotificationConfig | undefined {
+  const r = asRecord(value); if (!r) return undefined;
+  return {
+    browserPushEnabled: pickBoolean(r.browserPushEnabled, false), vibrateMobile: pickBoolean(r.vibrateMobile, false),
+    notifyOnNewDip: pickBoolean(r.notifyOnNewDip, true), notifyOnRebound: pickBoolean(r.notifyOnRebound, false),
+    minDropForPush: pickNumber(r.minDropForPush, -10, -100, 0),
+  };
+}
+function parseFilterPreference(value: unknown): FilterConfig | undefined {
+  const r = asRecord(value); if (!r) return undefined;
+  const sortBy = typeof r.sortBy === 'string' && !['manualTarget', 'firstDetectedAt', 'paceNet', 'momentum'].includes(r.sortBy) ? r.sortBy : 'tableEnteredAt';
+  return {
+    market: 'Global', thresholdPercent: pickNumber(r.thresholdPercent, 5, 0, 100),
+    minDropPercent: pickNumber(r.minDropPercent, -5, -100, 0), minPumpPercent: pickNumber(r.minPumpPercent, 5, 0, 100),
+    dropMetric: pickString(r.dropMetric, '24hChange', dropMetrics), selectedMetrics: pickEnumArray(r.selectedMetrics, dropMetrics, ['24hChange']),
+    minVolumeUSDT: pickNumber(r.minVolumeUSDT, 500000, 0), quoteAsset: 'USDT', searchQuery: typeof r.searchQuery === 'string' ? r.searchQuery : '',
+    onlyOversold: pickBoolean(r.onlyOversold, false), onlyRebounding: pickBoolean(r.onlyRebounding, false), sortBy: sortBy as FilterConfig['sortBy'],
+    sortOrder: pickString(r.sortOrder, 'asc', ['asc', 'desc'] as const),
+  };
+}
+function parsePumpPreference(value: unknown) {
+  const r = asRecord(value); if (!r) return undefined;
+  return { threshold: pickNumber(r.threshold, 5, 0, 100), metrics: pickEnumArray(r.metrics, dropMetrics, ['15mChange', '1hChange', '24hChange'] as DropMetric[]), sortBy: typeof r.sortBy === 'string' ? r.sortBy : 'tableEnteredAt', sortOrder: pickString(r.sortOrder, 'asc', ['asc', 'desc'] as const) };
+}
+function parseBottomPreference(value: unknown): BottomConfig | undefined {
+  const r = asRecord(value); if (!r) return undefined;
+  return { timeframes: pickEnumArray(r.timeframes, bottomTimeframes, bottomDefaults.timeframes), distance: pickNumber(r.distance, 5, 0), onlyRecovering: pickBoolean(r.onlyRecovering, false), sortBy: typeof r.sortBy === 'string' ? r.sortBy : 'tableEnteredAt', sortOrder: pickString(r.sortOrder, 'asc', ['asc', 'desc'] as const) };
+}
+function parseOpportunityPreference(value: unknown): OpportunityConfig | undefined {
+  const r = asRecord(value); if (!r) return undefined;
+  return { momentum: false, confirmed: pickBoolean(r.confirmed, opportunityDefaults.confirmed), unusual: pickBoolean(r.unusual, opportunityDefaults.unusual), strong: pickBoolean(r.strong, opportunityDefaults.strong), minScore: pickNumber(r.minScore, 70, 0, 100), metrics: pickEnumArray(r.metrics, intradayMetrics, opportunityDefaults.metrics), sortBy: typeof r.sortBy === 'string' ? r.sortBy : opportunityDefaults.sortBy, sortOrder: pickString(r.sortOrder, 'asc', ['asc', 'desc'] as const) };
 }
 const defaults: FilterConfig = { market: 'Global', thresholdPercent: 5, minDropPercent: -5, minPumpPercent: 5, dropMetric: '24hChange', selectedMetrics: ['24hChange'], minVolumeUSDT: 500_000, quoteAsset: 'USDT', searchQuery: '', onlyOversold: false, onlyRebounding: false, sortBy: 'tableEnteredAt', sortOrder: 'asc' };
 type BottomConfig = { timeframes: BottomTimeframe[]; distance: number; onlyRecovering: boolean; sortBy: string; sortOrder: 'asc' | 'desc' };
 const bottomDefaults: BottomConfig = { timeframes: ['3m', '6m', '12m'], distance: 5, onlyRecovering: false, sortBy: 'tableEnteredAt', sortOrder: 'asc' };
+type RapidDropGroup = 'crypto' | 'bstocks';
+type RapidDropSettings = Record<RapidDropGroup, RapidDropConfig>;
+const defaultRapidDrops: RapidDropSettings = { crypto: { enabled: true, thresholdPct: 1.5, windowMinutes: 3, retentionMinutes: 6, priorMinutes: 60, priorMaxPct: 0 }, bstocks: { enabled: true, thresholdPct: 1, windowMinutes: 3, retentionMinutes: 6, priorMinutes: 60, priorMaxPct: 0 } };
+const defaultRapidRises: Record<RapidDropGroup, RapidRiseConfig> = { crypto: { enabled: true, thresholdPct: 5, windowMinutes: 3, retentionMinutes: 6, priorMinutes: 60, priorMaxPct: 2 }, bstocks: { enabled: true, thresholdPct: 5, windowMinutes: 3, retentionMinutes: 6, priorMinutes: 60, priorMaxPct: 2 } };
+function parseEnabledPreference(value: unknown): boolean | undefined { const record = asRecord(value); return record ? pickBoolean(record.enabled, true) : undefined; }
+function parseUnusualModesPreference(value: unknown): Partial<Record<ScannerModule, UnusualAlertMode>> | undefined {
+  const record = asRecord(value); if (!record) return undefined;
+  const result: Partial<Record<ScannerModule, UnusualAlertMode>> = {};
+  for (const module of scannerModules) if (validUnusualMode(record[module])) result[module] = record[module];
+  return result;
+}
+function parseWeaknessPreference(value: unknown): Record<ScannerModule, boolean> | undefined {
+  const record = asRecord(value); if (!record) return undefined;
+  return Object.fromEntries(scannerModules.map(module => [module, pickBoolean(record[module], true)])) as Record<ScannerModule, boolean>;
+}
+function parseRapidDropSettings(value: unknown): RapidDropSettings | undefined {
+  const record = asRecord(value); if (!record) return undefined;
+  const readGroup = (group: RapidDropGroup, fallbackThreshold: number): RapidDropConfig => {
+    const g = asRecord(record[group]) ?? {};
+    return {
+      enabled: pickBoolean(g.enabled, true), thresholdPct: pickNumber(g.thresholdPct, fallbackThreshold, .1, 99),
+      windowMinutes: pickNumber(g.windowMinutes, 3, 1, 60), retentionMinutes: pickNumber(g.retentionMinutes, 6, 2, 60),
+      priorMinutes: Math.floor(pickNumber(g.priorMinutes, 60, 0, 1440)), priorMaxPct: pickNumber(g.priorMaxPct, 0, 0, 99),
+    };
+  };
+  return { crypto: readGroup('crypto', 1.5), bstocks: readGroup('bstocks', 1) };
+}
+function parseRapidRiseSettings(value: unknown): Record<RapidDropGroup, RapidRiseConfig> | undefined {
+  const record = asRecord(value); if (!record) return undefined;
+  const readGroup = (group: RapidDropGroup): RapidRiseConfig => {
+    const g = asRecord(record[group]) ?? {};
+    return {
+      enabled: pickBoolean(g.enabled, true), thresholdPct: pickNumber(g.thresholdPct, 5, .1, 99),
+      windowMinutes: pickNumber(g.windowMinutes, 3, 1, 60), retentionMinutes: pickNumber(g.retentionMinutes, 6, 2, 60),
+      priorMinutes: Math.floor(pickNumber(g.priorMinutes, 60, 0, 1440)), priorMaxPct: pickNumber(g.priorMaxPct, 2, 0, 99),
+    };
+  };
+  return { crypto: readGroup('crypto'), bstocks: readGroup('bstocks') };
+}
+function legacyRapidDropThreshold(value: unknown) {
+  const threshold = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(threshold) || threshold < .1 || threshold > 99) throw new Error('Umbral anterior inválido');
+  return { crypto: { thresholdPct: threshold } };
+}
+
 
 export default function App() {
   const [targetNotice, setTargetNotice] = useState<{ text: string; at: number } | null>(null);
+  const storageDisabled = useSyncExternalStore(subscribePreferences, storageUnavailable, storageUnavailable);
   const [monitorsOpen, setMonitorsOpen] = useState(false);
   const [lowBreakEvents, setLowBreakEvents] = useState<LowBreakEvent[]>([]);
   const [lowBreakEnabled, setLowBreakEnabled] = useState(true);
@@ -91,55 +184,32 @@ export default function App() {
   const capabilities = getScreenCapabilities(destination, lastScannerModule);
   const { activeModule, scannerActive, scanEnabled, dataEnabled, reportsPageActive, largeCandlesActive, reportsActive, marketsActive, watchActive, bstocksActive } = capabilities;
   const [rangeSelection,setRangeSelection]=useState<RangeSelection>(()=>({version:2,date:chileDate(Date.now()),start:'09:30',end:'16:00',revision:0}));
-  const [watchSymbols,setWatchSymbols]=useState<string[]>(()=>{try{const v=JSON.parse(localStorage.getItem('scanner_watch_symbols')??'null');return Array.isArray(v)?v.filter(s=>typeof s==='string'&&/^[A-Z0-9]+USDT$/.test(s)):['BTCUSDT','ETHUSDT','SOLUSDT'];}catch{return ['BTCUSDT','ETHUSDT','SOLUSDT'];}});
-  useEffect(()=>{try{localStorage.setItem('scanner_watch_symbols',JSON.stringify(watchSymbols));}catch{}},[watchSymbols]);
+  const [watchSymbols,setWatchSymbols]=useState<string[]>(() => readPreference('scanner_watch_symbols', value => Array.isArray(value) ? [...new Set(value.filter((s): s is string => typeof s === 'string' && /^[A-Z0-9]+USDT$/.test(s)))] : undefined, ['BTCUSDT','ETHUSDT','SOLUSDT']));
+  usePersistedPreference('scanner_watch_symbols', watchSymbols);
   const cryptoOnlyScreen = largeCandlesActive || (scannerActive && cryptoOnlyModule(activeModule));
-  const [filter, setFilter] = useState<FilterConfig>(() => {
-    const saved = read('binance_scanner_filters', defaults);
-    return { ...saved, sortBy: ['manualTarget','firstDetectedAt','paceNet','momentum'].includes(saved.sortBy) ? 'tableEnteredAt' : saved.sortBy, market: 'Global', quoteAsset: 'USDT', minDropPercent: Number.isFinite(saved.minDropPercent) && saved.minDropPercent < 0 ? saved.minDropPercent : -5, minVolumeUSDT: Number.isFinite(saved.minVolumeUSDT) && saved.minVolumeUSDT >= 0 ? saved.minVolumeUSDT : 500_000, selectedMetrics: Array.isArray(saved.selectedMetrics) && saved.selectedMetrics.some(m => m in metricFields) ? saved.selectedMetrics.filter(m => m in metricFields) : ['24hChange'] };
-  });
-  const [pump, setPump] = useState(() => read('binance_scanner_pumps_v2', { threshold: 5, metrics: ['15mChange', '1hChange', '24hChange'] as DropMetric[], sortBy: 'tableEnteredAt', sortOrder: 'asc' as 'asc' | 'desc' }));
-  const [bottom, setBottom] = useState<BottomConfig>(() => {
-    const saved = read('binance_scanner_bottoms_v2', bottomDefaults);
-    const timeframes=Array.isArray(saved.timeframes)?saved.timeframes.filter(tf=>bottomTimeframes.includes(tf)):[];
-    return { ...saved, distance: Number.isFinite(saved.distance) && saved.distance >= 0 ? saved.distance : 5, timeframes: timeframes.length?timeframes:bottomDefaults.timeframes };
-  });
-  const [opportunity, setOpportunity] = useState<OpportunityConfig>(() => {
-    const saved = read('binance_scanner_opportunities', opportunityDefaults);
-    return { ...saved, momentum: false, minScore: Number.isFinite(saved.minScore) ? Math.min(100, Math.max(0, saved.minScore)) : 70, metrics: Array.isArray(saved.metrics) && saved.metrics.some(m => intradayMetrics.includes(m)) ? saved.metrics.filter(m => intradayMetrics.includes(m)) : opportunityDefaults.metrics };
-  });
-  const [sound, setSound] = useState<SoundConfig>(() => {
-    const merged = read('binance_scanner_sound', { enabled: true, dipAlarmEnabled: true, pumpAlarmEnabled: true, bottomAlarmEnabled: true, opportunityAlarmEnabled: true, paceAlarmEnabled: true, volume: 0.5, tone: 'siren' as const, pumpTone: 'chime' as const, bottomTone: 'sonar' as const, repeatIntervalSec: 0, muteAll: false });
-    let raw: Partial<SoundConfig> = {};
-    try { raw = JSON.parse(localStorage.getItem('binance_scanner_sound') || '{}') ?? {}; } catch { /* preferencias antiguas corruptas usan valores por defecto */ }
-    return { ...merged, ...migrateSavedAlarm(raw) };
-  });
-  const [notifications, setNotifications] = useState<NotificationConfig>(() => read('binance_scanner_notifications', { browserPushEnabled: false, vibrateMobile: false, notifyOnNewDip: true, notifyOnRebound: false, minDropForPush: -10 }));
-  const [history, setHistory] = useState<AlertTrigger[]>(() => { try { const saved = JSON.parse(localStorage.getItem('binance_scanner_history') || '[]'); return Array.isArray(saved) ? saved.slice(0, 100) : []; } catch { return []; } });
-  const [columns, setColumns] = useState<ColumnSettings>(() => {
-    let saved: unknown;
-    try { saved = JSON.parse(localStorage.getItem('binance_scanner_columns') ?? 'null'); } catch { /* Keep defaults. */ }
-    return columnSettings(saved, { periods: { dips: filter.selectedMetrics, pumps: pump.metrics, bottoms: [], opportunities: opportunity.metrics,pace:['5mChange','15mChange','1hChange'] }, bottoms: bottom.timeframes });
-  });
-  useEffect(() => { try { localStorage.setItem('binance_scanner_columns', JSON.stringify(columns)); } catch { /* Storage optional. */ } }, [columns]);
+  const [filter, setFilter] = useState<FilterConfig>(() => readPreference('binance_scanner_filters', parseFilterPreference, defaults));
+  const [pump, setPump] = useState(() => readPreference('binance_scanner_pumps_v2', parsePumpPreference, { threshold: 5, metrics: ['15mChange', '1hChange', '24hChange'] as DropMetric[], sortBy: 'tableEnteredAt', sortOrder: 'asc' as 'asc' | 'desc' }));
+  const [bottom, setBottom] = useState<BottomConfig>(() => readPreference('binance_scanner_bottoms_v2', parseBottomPreference, bottomDefaults));
+  const [opportunity, setOpportunity] = useState<OpportunityConfig>(() => readPreference('binance_scanner_opportunities', parseOpportunityPreference, opportunityDefaults));
+  const [sound, setSound] = useState<SoundConfig>(() => readPreference('binance_scanner_sound', parseSoundPreference, soundDefaults));
+  const [notifications, setNotifications] = useState<NotificationConfig>(() => readPreference('binance_scanner_notifications', parseNotificationPreference, notificationDefaults));
+  const [history, setHistory] = useState<AlertTrigger[]>(() => readPreference('binance_scanner_history', value => Array.isArray(value) ? value.slice(0, 100) as AlertTrigger[] : undefined, []));
+  const [columns, setColumns] = useState<ColumnSettings>(() => { const columnDefaults = { periods: { dips: filter.selectedMetrics, pumps: pump.metrics, bottoms: [], opportunities: opportunity.metrics, pace: ['5mChange', '15mChange', '1hChange'] as DropMetric[] }, bottoms: bottom.timeframes }; return readPreference('binance_scanner_columns', value => columnSettings(value, columnDefaults), columnSettings(undefined, columnDefaults)); });
+  usePersistedPreference('binance_scanner_columns', columns);
   const [dropFilter, setDropFilter] = useState<DropKind | 'all'>('all');
-  const [viewByModule, setViewByModule] = useState<Record<ScannerModule, 'table' | 'cards'>>(() => {
-    let saved: Partial<Record<ScannerModule, string>> = {};
-    try { const raw = JSON.parse(localStorage.getItem('binance_scanner_view') ?? '{}'); if (raw && typeof raw === 'object') saved = raw; } catch { /* preferencia opcional */ }
+  const [viewByModule, setViewByModule] = useState<Record<ScannerModule, 'table' | 'cards'>>(() => readPreference('binance_scanner_view', value => {
+    const saved = asRecord(value); if (!saved) return undefined;
     const small = typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
     return Object.fromEntries((['dips', 'pumps', 'bottoms', 'opportunities', 'pace'] as ScannerModule[]).map(module => [module, saved[module] === 'cards' || saved[module] === 'table' ? saved[module] : (small ? 'cards' : 'table')])) as Record<ScannerModule, 'table' | 'cards'>;
-  });
+  }, Object.fromEntries((['dips', 'pumps', 'bottoms', 'opportunities', 'pace'] as ScannerModule[]).map(module => [module, typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches ? 'cards' : 'table'])) as Record<ScannerModule, 'table' | 'cards'>));
   const view = viewByModule[activeModule];
   const setView = (mode: 'table' | 'cards') => setViewByModule(previous => previous[activeModule] === mode ? previous : { ...previous, [activeModule]: mode });
-  useEffect(() => { try { localStorage.setItem('binance_scanner_view', JSON.stringify(viewByModule)); } catch { /* almacenamiento opcional */ } }, [viewByModule]);
+  usePersistedPreference('binance_scanner_view', viewByModule);
   const [selected, setSelected] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false), [historyOpen, setHistoryOpen] = useState(false), [plannerOpen, setPlannerOpen] = useState(false), [simulatorSnapshot, setSimulatorSnapshot] = useState<SimulatorSnapshot | null>(null);
   const [search, setSearch] = useState(filter.searchQuery);
   const [hasLoadedScanner, setHasLoadedScanner] = useState(false);
-  const [pins, setPins] = useState<string[]>(() => {
-    try { return sharedPins(JSON.parse(localStorage.getItem('binance_scanner_pins') ?? '[]')); }
-    catch { return []; }
-  });
+  const [pins, setPins] = useState<string[]>(() => readPreference('binance_scanner_pins', value => Array.isArray(value) ? sharedPins(value) : undefined, []));
   const [momentumFilter, setMomentumFilter] = useState<MomentumFilter>('all');
   const [paceFilter, setPaceFilter] = useState<PaceFilter>('all');
   const [paceModule,setPaceModule]=useState({min:.1,direction:'both' as 'both'|'up'|'down',sortBy:'pace',sortOrder:'desc' as 'asc'|'desc'});
@@ -154,41 +224,43 @@ export default function App() {
   const [onlyPinned, setOnlyPinned] = useState(false);
   const [onlyUnusual, setOnlyUnusual] = useState(false);
   const [unusualModes,setUnusualModes]=useState<Record<ScannerModule,UnusualAlertMode>>(()=>{
-    const legacy=read('binance_scanner_unusual_alerts',{enabled:true}).enabled;
-    const saved=read('binance_scanner_unusual_modes',{} as Partial<Record<ScannerModule,UnusualAlertMode>>);
-    return Object.fromEntries((['dips','pumps','bottoms','opportunities','pace'] as ScannerModule[]).map(module=>[module,validUnusualMode(saved[module])?saved[module]:(legacy?'both':'off')])) as Record<ScannerModule,UnusualAlertMode>;
+    const legacy=readPreference('binance_scanner_unusual_alerts',parseEnabledPreference,true);
+    const saved=readPreference('binance_scanner_unusual_modes',parseUnusualModesPreference,{});
+    return Object.fromEntries(scannerModules.map(module=>[module,saved[module]??(legacy?'both':'off')])) as Record<ScannerModule,UnusualAlertMode>;
   });
   const [showMetrics, setShowMetrics] = useState(true);
-  const [confirmationEnabled, setConfirmationEnabled] = useState(() => read('binance_scanner_confirmation_alerts', { enabled: true }).enabled);
-  const [movementEnabled, setMovementEnabled] = useState(() => read('binance_scanner_movement_alerts', { enabled: true }).enabled);
+  const [confirmationEnabled, setConfirmationEnabled] = useState(() => readPreference('binance_scanner_confirmation_alerts', parseEnabledPreference, true));
+  const [movementEnabled, setMovementEnabled] = useState(() => readPreference('binance_scanner_movement_alerts', parseEnabledPreference, true));
   const [weaknessAlerts, setWeaknessAlerts] = useState<Record<ScannerModule, boolean>>(() => {
-    const saved = read('binance_scanner_weakness_alerts', {} as Partial<Record<ScannerModule, boolean>>);
-    return Object.fromEntries((['dips', 'pumps', 'bottoms', 'opportunities', 'pace'] as ScannerModule[]).map(module => [module, saved[module] !== false])) as Record<ScannerModule, boolean>;
+    const fallback = Object.fromEntries(scannerModules.map(module => [module, true])) as Record<ScannerModule, boolean>;
+    return readPreference('binance_scanner_weakness_alerts', parseWeaknessPreference, fallback) ?? fallback;
   });
   const [notice, setNotice] = useState<{ message: string; at: number; movement: boolean } | null>(null);
   const activePins = pins;
   const togglePin = (symbol: string) => setPins(p => p.includes(symbol) ? p.filter(s => s !== symbol) : [...p, symbol]);
   useEffect(() => { setOnlyConfirmed(false); setOnlyPinned(false); setOnlyUnusual(false); setOnlyRedContext(false); setPaceFilter('all'); setDirectionFilter('all'); setStateFilter('all'); setDropFilter('all'); setMomentumFilter('all'); setPointerInside(false); setKeyboardInside(false); setTouchUntil(0); setNotice(null); }, [activeModule]);
-  useEffect(() => {
-    try { localStorage.setItem('binance_scanner_unusual_modes', JSON.stringify(unusualModes)); localStorage.setItem('binance_scanner_pins', JSON.stringify(pins)); localStorage.setItem('binance_scanner_confirmation_alerts', JSON.stringify({ enabled: confirmationEnabled })); localStorage.setItem('binance_scanner_movement_alerts', JSON.stringify({ enabled: movementEnabled })); localStorage.setItem('binance_scanner_weakness_alerts', JSON.stringify(weaknessAlerts)); } catch { /* Restricted storage must not interrupt the scanner. */ }
-  }, [pins, confirmationEnabled, movementEnabled, unusualModes, weaknessAlerts]);
+  const confirmationPreference = useMemo(() => ({ enabled: confirmationEnabled }), [confirmationEnabled]);
+  const movementPreference = useMemo(() => ({ enabled: movementEnabled }), [movementEnabled]);
+  usePersistedPreference('binance_scanner_unusual_modes', unusualModes);
+  usePersistedPreference('binance_scanner_pins', pins);
+  usePersistedPreference('binance_scanner_confirmation_alerts', confirmationPreference);
+  usePersistedPreference('binance_scanner_movement_alerts', movementPreference);
+  usePersistedPreference('binance_scanner_weakness_alerts', weaknessAlerts);
+  usePersistedPreference('binance_scanner_opportunities', opportunity);
+  usePersistedPreference('binance_scanner_filters', filter);
+  usePersistedPreference('binance_scanner_pumps_v2', pump);
+  usePersistedPreference('binance_scanner_bottoms_v2', bottom);
+  usePersistedPreference('binance_scanner_sound', sound);
+  usePersistedPreference('binance_scanner_notifications', notifications);
+  usePersistedPreference('binance_scanner_history', history);
   useEffect(() => { const id = setTimeout(() => setSearch(filter.searchQuery), 350); return () => clearTimeout(id); }, [filter.searchQuery]);
-  useEffect(() => {
-    try {
-      for (const [key, value] of Object.entries({ binance_scanner_opportunities: opportunity, binance_scanner_filters: filter, binance_scanner_pumps_v2: pump, binance_scanner_bottoms_v2: bottom, binance_scanner_sound: sound, binance_scanner_notifications: notifications, binance_scanner_history: history })) localStorage.setItem(key, JSON.stringify(value));
-    } catch { /* A restricted iframe or full storage must not stop the scanner. */ }
-  }, [filter, pump, bottom, opportunity, sound, notifications, history]);
 
-  const [rangePeriod,setRangePeriod]=useState<RangePeriod>(()=>{try{const saved=JSON.parse(localStorage.getItem('binance_bottom_range_period')??'null');return typeof saved==='string'&&Object.hasOwn(rangeHours,saved)?saved as RangePeriod:'4h';}catch{return '4h';}});
-  useEffect(()=>{try{localStorage.setItem('binance_bottom_range_period',JSON.stringify(rangePeriod));}catch{}},[rangePeriod]);
+  const [rangePeriod,setRangePeriod]=useState<RangePeriod>(()=>readPreference('binance_bottom_range_period', value => typeof value === 'string' && Object.hasOwn(rangeHours, value) ? value as RangePeriod : undefined, '4h'));
+  usePersistedPreference('binance_bottom_range_period', rangePeriod);
   const [lowColumns, setLowColumns] = useLowColumns('scanner_low_columns');
-  const [riseBaseMinVolume, setRiseBaseMinVolume] = useState(() => {
-    const { minVolume } = read('binance_scanner_rise_bases_v1', { minVolume: 100_000 });
-    return riseBaseVolumes.includes(minVolume) ? minVolume : 100_000;
-  });
-  useEffect(() => {
-    try { localStorage.setItem('binance_scanner_rise_bases_v1', JSON.stringify({ minVolume: riseBaseMinVolume })); } catch {}
-  }, [riseBaseMinVolume]);
+  const [riseBaseMinVolume, setRiseBaseMinVolume] = useState(() => readPreference('binance_scanner_rise_bases_v1', value => { const record = asRecord(value); return record && riseBaseVolumes.includes(record.minVolume as never) ? record.minVolume as typeof riseBaseVolumes[number] : undefined; }, 100_000));
+  const riseBasePreference = useMemo(() => ({ minVolume: riseBaseMinVolume }), [riseBaseMinVolume]);
+  usePersistedPreference('binance_scanner_rise_bases_v1', riseBasePreference);
   const visibleMetrics = columns.periods[activeModule];
   const primaryMetric: DropMetric | undefined = activeModule === 'dips' ? (filter.selectedMetrics?.[0] ?? filter.dropMetric) : activeModule === 'pumps' ? pump.metrics[0] : activeModule === 'opportunities' ? opportunity.metrics[0] : activeModule === 'pace' ? '5mChange' : undefined;
   const needsLong = activeModule === 'bottoms' || lowColumns.some(p=>['2d','4d','7d','14d','30d','2m','3m','6m'].includes(p));
@@ -315,40 +387,16 @@ export default function App() {
     );
     return { audio: delivery.audio, needsAudioUnlock: audioRequested && soundReady && !audioUsable };
   }, [deliverAlert]);
-  type RapidDropGroup='crypto'|'bstocks';
-  type RapidDropSettings=Record<RapidDropGroup,RapidDropConfig>;
-  const [rapidDropSettings,setRapidDropSettings]=useState<RapidDropSettings>(()=>{
-    const valid=(value:unknown,min:number,max:number,fallback:number)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max?value:fallback;
-    let saved:Partial<Record<RapidDropGroup,Partial<RapidDropConfig>>>={};
-    let oldThreshold=1.5;
-    try{
-      saved=JSON.parse(localStorage.getItem('binance_scanner_rapid_drops_v2')??'{}')??{};
-      const old=Number(localStorage.getItem('binance_scanner_rapid_drop_pct'));
-      if(Number.isFinite(old)&&old>=.1&&old<=99)oldThreshold=old;
-    }catch{}
-    const get=(group:RapidDropGroup,fallback:number):RapidDropConfig=>({
-      enabled:saved[group]?.enabled!==false,
-      thresholdPct:valid(saved[group]?.thresholdPct,.1,99,fallback),
-      windowMinutes:valid(saved[group]?.windowMinutes,1,60,3),
-      retentionMinutes:valid(saved[group]?.retentionMinutes,2,60,6),
-      priorMinutes:Math.floor(valid(saved[group]?.priorMinutes,0,1440,60)),
-      priorMaxPct:valid(saved[group]?.priorMaxPct,0,99,0),
-    });
-    return {crypto:get('crypto',oldThreshold),bstocks:get('bstocks',1)};
-  });
+  const [rapidDropSettings,setRapidDropSettings]=useState<RapidDropSettings>(()=>readPreference('binance_scanner_rapid_drops_v2',parseRapidDropSettings,defaultRapidDrops,{key:'binance_scanner_rapid_drop_pct',transform:legacyRapidDropThreshold}));
+  usePersistedPreference('binance_scanner_rapid_drops_v2', rapidDropSettings);
   const rapidDropSettingsRef=useRef(rapidDropSettings);
   const rapidDropMonitors=useRef({
     crypto:new RapidDropMonitor(rapidDropSettings.crypto.thresholdPct,rapidDropSettings.crypto.windowMinutes,rapidDropSettings.crypto.priorMaxPct,rapidDropSettings.crypto.priorMinutes),
     bstocks:new RapidDropMonitor(rapidDropSettings.bstocks.thresholdPct,rapidDropSettings.bstocks.windowMinutes,rapidDropSettings.bstocks.priorMaxPct,rapidDropSettings.bstocks.priorMinutes),
   });
   const [rapidDrops,setRapidDrops]=useState<Array<RapidDropEvent&{group:RapidDropGroup}>>([]);
-  const [rapidRiseSettings,setRapidRiseSettings]=useState<Record<RapidDropGroup,RapidRiseConfig>>(()=>{
-    const valid=(value:unknown,min:number,max:number,fallback:number)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max?value:fallback;
-    let saved:Partial<Record<RapidDropGroup,Partial<RapidRiseConfig>>>={};
-    try{saved=JSON.parse(localStorage.getItem('binance_scanner_rapid_rises_v1')??'{}')??{};}catch{}
-    const get=(group:RapidDropGroup):RapidRiseConfig=>({enabled:saved[group]?.enabled!==false,thresholdPct:valid(saved[group]?.thresholdPct,.1,99,5),windowMinutes:valid(saved[group]?.windowMinutes,1,60,3),retentionMinutes:valid(saved[group]?.retentionMinutes,2,60,6),priorMinutes:Math.floor(valid(saved[group]?.priorMinutes,0,1440,60)),priorMaxPct:valid(saved[group]?.priorMaxPct,0,99,2)});
-    return {crypto:get('crypto'),bstocks:get('bstocks')};
-  });
+  const [rapidRiseSettings,setRapidRiseSettings]=useState<Record<RapidDropGroup,RapidRiseConfig>>(()=>readPreference('binance_scanner_rapid_rises_v1',parseRapidRiseSettings,defaultRapidRises));
+  usePersistedPreference('binance_scanner_rapid_rises_v1', rapidRiseSettings);
   const rapidRiseSettingsRef=useRef(rapidRiseSettings);
   const rapidRiseMonitors=useRef({
     crypto:new RapidRiseMonitor(rapidRiseSettings.crypto.thresholdPct,rapidRiseSettings.crypto.windowMinutes,rapidRiseSettings.crypto.priorMaxPct,rapidRiseSettings.crypto.priorMinutes),
@@ -372,7 +420,6 @@ export default function App() {
     if(!enabled)setRapidRises(old=>old.filter(event=>event.group!==group));
     setRapidRiseSettings(next);
   };
-  useEffect(()=>{try{localStorage.setItem('binance_scanner_rapid_rises_v1',JSON.stringify(rapidRiseSettings));}catch{}},[rapidRiseSettings]);
   const [rapidNow,setRapidNow]=useState(Date.now());
   const changeRapidDropSetting=(group:RapidDropGroup,field:Exclude<keyof RapidDropConfig,'enabled'>,value:number)=>{
     const previous=rapidDropSettingsRef.current;
@@ -394,7 +441,6 @@ export default function App() {
     if(!enabled)setRapidDrops(old=>old.filter(event=>event.group!==group));
     setRapidDropSettings(next);
   };
-  useEffect(()=>{try{localStorage.setItem('binance_scanner_rapid_drops_v2',JSON.stringify(rapidDropSettings));}catch{}},[rapidDropSettings]);
   useEffect(()=>{const timer=setInterval(()=>{
     const now=Date.now();setRapidNow(now);
     setRapidDrops(old=>{const next=old.filter(event=>now-event.at<rapidDropSettingsRef.current[event.group].retentionMinutes*60000);return next.length===old.length?old:next;});
@@ -582,6 +628,7 @@ export default function App() {
 
   return <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
     <a href="#resultados" className="skip-link">Saltar a resultados</a>
+    {storageDisabled && <p role="status" data-testid="storage-session-notice" className="mx-3 mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{STORAGE_SESSION_MESSAGE}</p>}
     <AppHeader feedLabel={market.feedStatus?.label ?? 'Actualización REST cada 10 s'} live={market.feedStatus?.kind === 'live'} marketsActive={marketsActive} pairs={market.coins.length} lastValidAt={market.feedStatus?.lastValidMessageAt ?? market.feedStatus?.lastRestAt ?? market.feedStatus?.connectedAt} now={market.now} pauseLabel={rateLimit.blocked ? pauseLabel : undefined} rateLimited={rateLimit.blocked} sound={sound} historyCount={history.length} onToggleMute={() => setSound(s => { const muteAll = !s.muteAll; if (muteAll) { stopAlertSounds(); try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(0); } catch { /* vibración opcional */ } } return { ...s, muteAll }; })} onOpenSettings={() => setSettingsOpen(true)} onOpenHistory={() => setHistoryOpen(true)} onOpenPlanner={() => { setSimulatorSnapshot(null); setPlannerOpen(true); }} onPlayTest={() => playAlertSound(sound.tone, sound.volume)} />
     <main className="min-w-0 px-3 sm:px-6 lg:px-8 py-5 space-y-4">
       <MarketOverview />

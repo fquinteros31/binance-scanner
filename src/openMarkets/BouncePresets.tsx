@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { validBounceTime, type BounceWindowConfig } from './bounceWindow';
+import { readPreference, writePreference } from '../services/preferences';
 
 type Preset = { id: string; name: string; window: BounceWindowConfig };
 const key = 'open_markets_bounce_presets';
 const field = 'rounded border border-slate-700 bg-slate-950 p-2';
+function parsePresets(value: unknown): Preset[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter(item => typeof item?.id === 'string' && typeof item.name === 'string' && item.name.trim() && validBounceTime(item.window?.startTime) && validBounceTime(item.window.endTime) && typeof item.window.live === 'boolean');
+}
 function load(): Preset[] {
-  try {
-    const items = JSON.parse(localStorage.getItem(key) ?? '[]');
-    return Array.isArray(items) ? items.filter(item => typeof item?.id === 'string' && typeof item.name === 'string' && item.name.trim() && validBounceTime(item.window?.startTime) && validBounceTime(item.window.endTime) && typeof item.window.live === 'boolean') : [];
-  } catch { return []; }
+  return readPreference('open_markets_bounce_presets', parsePresets, []);
 }
 const sameWindow = (a: BounceWindowConfig, b: BounceWindowConfig) => a.startTime === b.startTime && a.endTime === b.endTime && a.live === b.live;
 
@@ -16,8 +18,9 @@ export function BouncePresets({ window, onApply, buttonClass }: { window: Bounce
   const [presets, setPresets] = useState(load), [draft, setDraft] = useState<Preset>(), [error, setError] = useState('');
   const [undoDeleted, setUndoDeleted] = useState<{ preset: Preset; index: number } | null>(null);
   function persist(next: Preset[]) {
-    try { localStorage.setItem(key, JSON.stringify(next)); return true; }
-    catch { setError('El navegador no pudo guardar el horario.'); return false; }
+    const ok = writePreference('open_markets_bounce_presets', next);
+    if (!ok) setError('El navegador no pudo guardar el horario.');
+    return ok;
   }
   function edit(preset: Preset) { setDraft(preset); setError(''); }
   function save(event: FormEvent) {

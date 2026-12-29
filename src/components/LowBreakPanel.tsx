@@ -2,15 +2,22 @@ import { marketFeed } from '../services/marketFeed';
 import { useEffect, useRef, useState } from 'react';
 import { historicalCandles } from '../historical/binance';
 import { marketClient } from '../services/market';
+import { asRecord, pickBoolean, pickNumber, readPreference } from '../services/preferences';
+import { usePersistedPreference } from '../services/usePersistedPreference';
 import { HOUR, LowBreakMonitor, lowReference, type LowBreakEvent, type LowReference } from '../utils/lowBreak';
 
 type Config = { enabled: boolean; days: number[]; proximity: number; retention: number };
 const defaults: Config = { enabled: true, days: [7, 14, 30, 60], proximity: 5, retention: 30 };
+function parseConfig(value: unknown): Config | undefined {
+  const c = asRecord(value);
+  if (!c) return undefined;
+  const days = Array.isArray(c.days) && c.days.length === 4 && c.days.every(d => Number.isInteger(d) && d >= 1 && d <= 90) ? c.days as number[] : defaults.days;
+  const proximity = pickNumber(c.proximity, defaults.proximity, 0, 100);
+  const retention = pickNumber(c.retention, defaults.retention, 1, 1440);
+  return { enabled: pickBoolean(c.enabled, defaults.enabled), days, proximity, retention: Number.isInteger(retention) ? retention : defaults.retention };
+}
 function load(): Config {
-  try {
-    const c = JSON.parse(localStorage.getItem('bstocks_low_break_v1') ?? 'null');
-    return c && typeof c.enabled === 'boolean' && Array.isArray(c.days) && c.days.length === 4 && c.days.every((d: number) => Number.isInteger(d) && d >= 1 && d <= 90) && Number.isFinite(c.proximity) && c.proximity >= 0 && c.proximity <= 100 && Number.isInteger(c.retention) && c.retention >= 1 && c.retention <= 1440 ? c : defaults;
-  } catch { return defaults; }
+  return readPreference('bstocks_low_break_v1', parseConfig, defaults);
 }
 const format = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 8 });
 const date = (at: number) => new Date(at).toLocaleString('es-CL', { timeZone: 'America/Santiago' });
@@ -21,7 +28,7 @@ export function LowBreakPanel({ active, symbols, onAlert, onVisibleEvents, onEna
   const monitor = useRef(new LowBreakMonitor());
   const references = useRef(new Map<string, LowReference>());
   const symbolKey = [...symbols].sort().join(','), daysKey = [...new Set<number>(config.days)].sort((a,b)=>a-b).join(',');
-  useEffect(() => { try { localStorage.setItem('bstocks_low_break_v1', JSON.stringify(config)); } catch {} }, [config]);
+  usePersistedPreference('bstocks_low_break_v1', config);
   useEffect(() => { onEnabledChange?.(config.enabled); }, [config.enabled, onEnabledChange]);
   useEffect(() => {
     monitor.current = new LowBreakMonitor(); setEvents([]);

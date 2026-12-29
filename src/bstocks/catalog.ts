@@ -1,4 +1,5 @@
 import { SharedRequests } from '../services/sharedRequest';
+import { asRecord, readPreference, writePreference } from '../services/preferences';
 import bundled from './catalog.json';
 export const catalogUrl = 'https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/market/token/rwa/stock/detail/list/ai?type=3';
 export type BStock = { symbol: string; asset: string; underlying: string; multiplier?: number; contract?: string; chain?: string; conflict: boolean };
@@ -29,8 +30,12 @@ export function initialCatalog(): Catalog {
   if (memoryCatalog) return memoryCatalog;
   let best: Catalog = { assets: parseCatalog(bundled.data), fetchedAt: bundled.fetchedAt, fallback: true, source: 'bundled' };
   try {
-    const saved = JSON.parse(localStorage.getItem('bstocks_catalog_v1') || 'null');
-    if (saved?.fetchedAt > best.fetchedAt && saved.fetchedAt <= Date.now()) best = { assets: parseCatalog(saved.data), fetchedAt: saved.fetchedAt, fallback: true, source: 'cache' };
+    const saved = readPreference<{ data: unknown; fetchedAt: number } | undefined>('bstocks_catalog_v1', value => {
+      const record = asRecord(value);
+      return record && typeof record.fetchedAt === 'number' && Number.isFinite(record.fetchedAt) && Array.isArray(record.data)
+        ? { data: record.data, fetchedAt: record.fetchedAt } : undefined;
+    }, undefined);
+    if (saved && saved.fetchedAt > best.fetchedAt && saved.fetchedAt <= Date.now()) best = { assets: parseCatalog(saved.data), fetchedAt: saved.fetchedAt, fallback: true, source: 'cache' };
   } catch { /* The bundled official snapshot works in restricted iframes too. */ }
   memoryCatalog = best;
   return best;
@@ -45,7 +50,7 @@ export async function fetchCatalog(signal: AbortSignal): Promise<Catalog> {
     const raw = await response.json();
     if (raw.code !== '000000') throw new Error('Catálogo no disponible');
     const assets = parseCatalog(raw.data), fetchedAt = Date.now();
-    try { localStorage.setItem('bstocks_catalog_v1', JSON.stringify({ data: raw.data, fetchedAt })); } catch { /* Optional cache. */ }
+    writePreference('bstocks_catalog_v1', { data: raw.data, fetchedAt });
     memoryCatalog = { assets, fetchedAt, fallback: false, source: 'network' };
     return memoryCatalog;
   }, signal);

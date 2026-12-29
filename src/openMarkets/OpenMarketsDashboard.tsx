@@ -26,9 +26,11 @@ import { BouncePresets } from './BouncePresets';
 import { MarketSessionBar } from './MarketSessionBar';
 import { MarketSessionStatus } from './MarketSessionStatus';
 import { MarketSection } from './MarketSection';
+import { asRecord, pickBoolean, pickNumber, readPreference } from '../services/preferences';
+import { usePersistedPreference } from '../services/usePersistedPreference';
 import { marketSessionDefinition, marketTabNames, type MarketViewTab } from './marketSession';
 import { OPENING_START,OPENING_LAST_MINUTE } from './useOpenMarketData';
-import { nextBounceBoundary,normalizeBounceWindow,validBounceTime,type BounceWindowConfig } from './bounceWindow';
+import { defaultBounceWindow,nextBounceBoundary,normalizeBounceWindow,validBounceTime,type BounceWindowConfig } from './bounceWindow';
 import type { PremarketAlertState } from './premarketAlerts';
 
 const tabs:[MarketViewTab,import('react').ReactNode][]=[['crypto','Premarket · 21:00–11:29 (+1 día)'],['opening',`Apertura · ${OPENING_START}–${OPENING_LAST_MINUTE}`],['bounce','Rebotes · horario configurable'],['asia','Asia · 21:00–04:59 (+1 día)'],['custom-date',<>Fechas personalizadas · horario configurable <span className="sr-only">Custom-date</span></>]];
@@ -39,7 +41,28 @@ const magnitudePct=(value?:number)=>value===undefined||!Number.isFinite(value)?'
 const price=(value?:number)=>value===undefined||!Number.isFinite(value)?'—':value.toLocaleString('en-US',{maximumFractionDigits:8});
 const time=(at?:number)=>at===undefined?'—':new Date(at).toLocaleTimeString('es-CL',{timeZone:'America/Santiago',hour12:false});
 const scored=(value:number|undefined,label:string)=>value===undefined?'—':<><strong className="text-amber-300">{value}/100</strong><small className="block text-slate-400">{label}</small></>;
-function stored<T>(key:string,fallback:T):T{try{const raw=localStorage.getItem(key);return raw===null?fallback:JSON.parse(raw) as T;}catch{return fallback;}}
+const validSymbol=(value:unknown):value is string=>typeof value==='string'&&/^[A-Z0-9]+USDT$/.test(value);
+const symbolList=(value:unknown):string[]|undefined=>Array.isArray(value)?[...new Set(value.filter(validSymbol))]:undefined;
+const bounded=(min:number,max=Number.POSITIVE_INFINITY)=>(value:unknown):number|undefined=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max?value:undefined;
+const positive=(value:unknown):number|undefined=>typeof value==='number'&&Number.isFinite(value)&&value>0?value:undefined;
+function parseOpeningConfigs(value:unknown):Record<string,OpeningImpulseConfig>|undefined{
+  const record=asRecord(value);if(!record)return undefined;
+  const result:Record<string,OpeningImpulseConfig>={};
+  for(const [symbol,raw] of Object.entries(record)){
+    if(!validSymbol(symbol))continue;
+    const config=asRecord(raw);if(!config)continue;
+    const triggerPct=positive(config.triggerPct),filterPct=typeof config.filterPct==='number'&&Number.isFinite(config.filterPct)&&config.filterPct<0?config.filterPct:undefined;
+    if(triggerPct===undefined||filterPct===undefined)continue;
+    const weakeningPullbackPct=positive(config.weakeningPullbackPct);
+    result[symbol]={triggerPct,filterPct,...(weakeningPullbackPct===undefined?{}:{weakeningPullbackPct})};
+  }
+  return result;
+}
+const validBounceWindow=(value:unknown):BounceWindowConfig|undefined=>{
+  const record=asRecord(value);
+  return record&&validBounceTime(record.startTime)&&validBounceTime(record.endTime)&&typeof record.live==='boolean'?normalizeBounceWindow(record):undefined;
+};
+const validAccumulated=(value:unknown):number|undefined=>typeof value==='number'&&accumulatedPeriods.some(period=>period===value)?value:undefined;
 const catalog=initialCatalog(),names=new Map(catalog.assets.map(asset=>[asset.symbol,asset.underlying]));
 export type OpenMarketsAlertRecord={symbol:string;source:'Premarket'|'Apertura'|'Rebotes';type:string;value:number;text:string};
 export type OpenMarketsAlertRequest={record:OpenMarketsAlertRecord;withSound:boolean;soundOn:boolean;volume:number;soundReady:boolean};
@@ -60,28 +83,28 @@ const commonColumns=<T,>(session:(row:T)=>SessionMetrics|undefined,symbol:(row:T
 ];
 
 export function OpenMarketsDashboard({active,pins,togglePin,onDeliverAlert}:{active:boolean;pins:string[];togglePin:(symbol:string)=>void;onDeliverAlert?:OpenMarketsAlertEmitter}){
-  const [tab,setTab]=useState<MarketViewTab>('bounce'),[asia,setAsia]=useState<string[]>(()=>stored('open_markets_asia',asiaDefaults)),[asiaDraft,setAsiaDraft]=useState('');
+  const [tab,setTab]=useState<MarketViewTab>('bounce'),[asia,setAsia]=useState<string[]>(()=>readPreference('open_markets_asia',symbolList,[...asiaDefaults])),[asiaDraft,setAsiaDraft]=useState('');
   const [otherHistorySelection,setOtherHistorySelection]=useState<HistorySelection>('live');
   const [bounceHistorySelection,setBounceHistorySelection]=useState<HistorySelection>('live');
   const [bounceHistoryDate,setBounceHistoryDate]=useState(()=>chileDate(Date.now()));
-  const [openingConfigs,setOpeningConfigs]=useState<Record<string,OpeningImpulseConfig>>(()=>stored('open_markets_clean_impulse_configs',{}));
-  const [favorites,setFavorites]=useState<string[]>(()=>stored('open_markets_1020_favorites',[]));
+  const [openingConfigs,setOpeningConfigs]=useState<Record<string,OpeningImpulseConfig>>(()=>readPreference('open_markets_clean_impulse_configs',parseOpeningConfigs,{}));
+  const [favorites,setFavorites]=useState<string[]>(()=>readPreference('open_markets_1020_favorites',symbolList,[]));
   const [favoriteDraft,setFavoriteDraft]=useState(''),[favoriteError,setFavoriteError]=useState('');
   const [favoritesOnly,setFavoritesOnly]=useState(false),[openingVisual050,setOpeningVisual050]=useState(false),[openingSound200,setOpeningSound200]=useState(false);
-  const [soundOn,setSoundOn]=useState(()=>stored('open_markets_sound_on',true)),[volume,setVolume]=useState(()=>stored('open_markets_volume',80)),[soundReady,setSoundReady]=useState(false);
+  const [soundOn,setSoundOn]=useState(()=>readPreference('open_markets_sound_on',value=>typeof value==='boolean'?value:undefined,true)),[volume,setVolume]=useState(()=>readPreference('open_markets_volume',value=>bounded(0,100)(value),80)),[soundReady,setSoundReady]=useState(false);
   const [bounceFilter,setBounceFilter]=useState<0|60|75|85>(0),[selectedBounce,setSelectedBounce]=useState<string|null>(null),[selectedOpening,setSelectedOpening]=useState<string|null>(null),[selectedAsia,setSelectedAsia]=useState<string|null>(null),[clock,setClock]=useState(Date.now());
-  const [bounceGainPct,setBounceGainPct]=useState(()=>{const value=stored('open_markets_bounce_min_gain',0);return typeof value==='number'&&Number.isFinite(value)&&value>=0?value:0;});
-  const [bounceMaximumDropInput,setBounceMaximumDropInput]=useState(()=>{const value=stored('open_markets_bounce_maximum_drop_pct',0);return String(typeof value==='number'&&Number.isFinite(value)&&value>=-100&&value<=0?value:0);});
+  const [bounceGainPct,setBounceGainPct]=useState(()=>readPreference('open_markets_bounce_min_gain',value=>bounded(0)(value),0));
+  const [bounceMaximumDropInput,setBounceMaximumDropInput]=useState(()=>String(readPreference('open_markets_bounce_maximum_drop_pct',value=>bounded(-100,0)(value),0)));
   const bounceMaximumDropPct=Number(bounceMaximumDropInput);
   const setBounceMaximumDropPct=(value:number)=>setBounceMaximumDropInput(String(value));
   const isBounceTab=tab==='bounce';
   const historySelection=isBounceTab?bounceHistorySelection:otherHistorySelection;
   const setHistorySelection=isBounceTab?setBounceHistorySelection:setOtherHistorySelection;
-  const [bounceWindow,setBounceWindow]=useState<BounceWindowConfig>(()=>normalizeBounceWindow(stored('open_markets_bounce_window',null)));
+  const [bounceWindow,setBounceWindow]=useState<BounceWindowConfig>(()=>readPreference('open_markets_bounce_window',validBounceWindow,{...defaultBounceWindow}));
   const [editingBounce,setEditingBounce]=useState(false);
-  const [asiaMovement,setAsiaMovement]=useState(()=>stored('open_markets_asia_movement',0));
-  const [minimumMovementPct,setMinimumMovementPct]=useState(()=>{const value=stored('open_markets_minimum_movement_pct',0);return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=100?value:0;});
-  const [accumulatedPeriod,setAccumulatedPeriod]=useState<number>(()=>{const value=stored('open_markets_accumulated_days',1);return typeof value==='number'&&accumulatedPeriods.some(period=>period===value)?value:1;});
+  const [asiaMovement,setAsiaMovement]=useState(()=>readPreference('open_markets_asia_movement',value=>bounded(0,100)(value),0));
+  const [minimumMovementPct,setMinimumMovementPct]=useState(()=>readPreference('open_markets_minimum_movement_pct',value=>bounded(0,100)(value),0));
+  const [accumulatedPeriod,setAccumulatedPeriod]=useState<number>(()=>readPreference('open_markets_accumulated_days',validAccumulated,1));
   const [seconds,setSeconds]=useState<Record<string,Candle[]>>({}),pending=useRef(new Set<string>()),secondAbort=useRef<AbortController|null>(null),first5FetchAt=useRef(new Map<string,number>());
   const [alerts,setAlerts]=useState<AlertRecord[]>([]),[unread,setUnread]=useState(0),originalTitle=useRef(document.title);
   const bounceAlertStates=useRef(new Map<string,BounceAlertState>()),premarketAlertStates=useRef(new Map<string,PremarketAlertState>()),openingAlertStates=useRef(new Map<string,OpeningAlertState>());
@@ -95,17 +118,17 @@ export function OpenMarketsDashboard({active,pins,togglePin,onDeliverAlert}:{act
   const bounceAnchor=bounceWindow.startTime,bounceTableName='Tabla Rebotes';
   const asiaOverlap=live&&tab==='asia'&&clock<=sessionEnd('asia',sessionStart('asia',clock));
 
-  useEffect(()=>{try{localStorage.setItem('open_markets_asia',JSON.stringify(asia));}catch{}},[asia]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_clean_impulse_configs',JSON.stringify(openingConfigs));}catch{}},[openingConfigs]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_1020_favorites',JSON.stringify(favorites));}catch{}},[favorites]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_sound_on',JSON.stringify(soundOn));}catch{}},[soundOn]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_volume',JSON.stringify(volume));}catch{}},[volume]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_asia_movement',JSON.stringify(asiaMovement));}catch{}},[asiaMovement]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_minimum_movement_pct',JSON.stringify(minimumMovementPct));}catch{}},[minimumMovementPct]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_accumulated_days',JSON.stringify(accumulatedPeriod));}catch{}},[accumulatedPeriod]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_bounce_min_gain',JSON.stringify(bounceGainPct));}catch{}},[bounceGainPct]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_bounce_maximum_drop_pct',JSON.stringify(bounceMaximumDropPct));}catch{}},[bounceMaximumDropPct]);
-  useEffect(()=>{try{localStorage.setItem('open_markets_bounce_window',JSON.stringify(bounceWindow));}catch{}},[bounceWindow]);
+  usePersistedPreference('open_markets_asia',asia);
+  usePersistedPreference('open_markets_clean_impulse_configs',openingConfigs);
+  usePersistedPreference('open_markets_1020_favorites',favorites);
+  usePersistedPreference('open_markets_sound_on',soundOn);
+  usePersistedPreference('open_markets_volume',volume);
+  usePersistedPreference('open_markets_asia_movement',asiaMovement);
+  usePersistedPreference('open_markets_minimum_movement_pct',minimumMovementPct);
+  usePersistedPreference('open_markets_accumulated_days',accumulatedPeriod);
+  usePersistedPreference('open_markets_bounce_min_gain',bounceGainPct);
+  usePersistedPreference('open_markets_bounce_maximum_drop_pct',bounceMaximumDropPct);
+  usePersistedPreference('open_markets_bounce_window',bounceWindow);
   useEffect(()=>{if(!active)return;let timer:ReturnType<typeof setTimeout>;const tick=()=>{const now=Date.now();setClock(now);timer=setTimeout(tick,isBounceTab?Math.max(1,Math.min(10000,nextBounceBoundary(now,bounceWindow)-now)):10000);};tick();return()=>clearTimeout(timer);},[active,isBounceTab,bounceWindow.startTime]);
   useEffect(()=>{setSelectedBounce(null);setSelectedOpening(null);setSelectedAsia(null);stopAlertSounds();},[active,tab,historySelection]);
   useEffect(()=>{setSeconds({});first5FetchAt.current.clear();pending.current.clear();},[start,end]);

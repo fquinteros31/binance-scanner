@@ -2,17 +2,14 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { formatPrice } from '../utils/binance';
 import { parseSimulatorDrafts, simulateSpot, type SimulatorDraftKey, type SimulatorDrafts, type SimulatorValues } from '../utils/simulation';
 import { tradeJournal } from '../utils/tradeJournal';
+import { asRecord, pickString, readPreference, writePreference } from '../services/preferences';
 import { Dialog } from './ui/Dialog';
 
 export type SimulatorSnapshot = { symbol: string; price: number; at: number };
 const STORAGE_KEY = 'scanner_simulator_drafts_v1';
 const defaults: SimulatorDrafts = { investment: '500', entry: '100', gain: '10', loss: '5', cost: '0.2' };
 function loadDrafts(): SimulatorDrafts {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-    if (raw && typeof raw === 'object') return Object.fromEntries(Object.keys(defaults).map(key => [key, typeof raw[key] === 'string' ? raw[key] : defaults[key as SimulatorDraftKey]])) as SimulatorDrafts;
-  } catch { /* Preferencia opcional. */ }
-  return defaults;
+  return readPreference(STORAGE_KEY, value => { const raw = asRecord(value); return raw ? Object.fromEntries(Object.keys(defaults).map(key => [key, pickString(raw[key], defaults[key as SimulatorDraftKey])])) as SimulatorDrafts : undefined; }, defaults);
 }
 
 export function OrderSimulatorModal({ isOpen, onClose, snapshot, currentQuote }: { isOpen: boolean; onClose: () => void; snapshot?: SimulatorSnapshot | null; currentQuote?: { price: number; at: number } | null }) {
@@ -29,19 +26,40 @@ export function OrderSimulatorModal({ isOpen, onClose, snapshot, currentQuote }:
     { key: 'loss', label: 'Distancia al stop %', unit: '%', help: 'Mayor que 0 y menor que 100 %. 5 equivale a −5 %.' },
     { key: 'cost', label: 'Coste por operación %', unit: '%', help: 'Comisión y deslizamiento estimados del simulador; 2 equivale a 2 %, no a 0,02 %. No es la comisión del diario de señales.' },
   ];
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDrafts = useRef<SimulatorDrafts | null>(null);
+  // Los borradores de texto se guardan con retardo; al cerrar o salir se vuelca el último cambio pendiente.
+  function flushDrafts() {
+    if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+    const pending = pendingDrafts.current;
+    pendingDrafts.current = null;
+    if (pending) writePreference(STORAGE_KEY, pending);
+  }
+  function scheduleDrafts(next: SimulatorDrafts) {
+    pendingDrafts.current = next;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => { saveTimer.current = null; const pending = pendingDrafts.current; pendingDrafts.current = null; if (pending) writePreference(STORAGE_KEY, pending); }, 400);
+  }
+  useEffect(() => {
+    const onPageHide = () => flushDrafts();
+    window.addEventListener('pagehide', onPageHide);
+    return () => { window.removeEventListener('pagehide', onPageHide); flushDrafts(); };
+  }, []);
   const update = (key: SimulatorDraftKey, value: string) => {
     setDrafts(old => {
       const next = { ...old, [key]: value };
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* Preferencia opcional. */ }
+      scheduleDrafts(next);
       return next;
     });
   };
+  const close = () => { flushDrafts(); onClose(); };
   // Al abrir desde una instantánea, el precio capturado queda fijo como entrada inicial hasta que el usuario decida cambiarlo.
   useEffect(() => {
     if (!isOpen || !snapshot || !(snapshot.price > 0) || !Number.isFinite(snapshot.price)) return;
     setDrafts(old => {
       const next = { ...old, entry: String(snapshot.price) };
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* Preferencia opcional. */ }
+      pendingDrafts.current = null;
+      writePreference(STORAGE_KEY, next);
       return next;
     });
   }, [isOpen, snapshot?.symbol, snapshot?.price, snapshot?.at]);
@@ -49,7 +67,7 @@ export function OrderSimulatorModal({ isOpen, onClose, snapshot, currentQuote }:
   const useCurrentPrice = () => { if (validQuote && currentQuote) update('entry', String(currentQuote.price)); };
   return <Dialog
     open={isOpen}
-    onClose={onClose}
+    onClose={close}
     title="Simulador Spot"
     description="Escenario hipotético con precios elegidos por ti. Todos los importes están en USDT. Esta aplicación no envía órdenes ni necesita claves de Binance."
     width="lg"

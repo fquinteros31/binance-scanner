@@ -4,6 +4,7 @@ import { LastDropCell } from '../components/LastDropCell';
 import type { LastDrop } from '../utils/lastUnusualDrop';
 import { chileDate,chileToUtc } from '../historical/time';
 import type { Candle } from '../utils/analysis';
+import { asRecord, readPreference, writePreference } from '../services/preferences';
 import type { MarketRow } from './useOpenMarketData';
 import { sessionEnd,sessionStart } from './useOpenMarketData';
 import { evaluateSessionMetrics,compareSortValues,type SessionMetrics,type SortDirection,type SortValue } from './sessionMetrics';
@@ -25,8 +26,16 @@ const numeric=(value?:number,digits=2)=>value===undefined||!Number.isFinite(valu
 const time=(at?:number)=>at===undefined?'—':new Date(at).toLocaleTimeString('es-CL',{timeZone:'America/Santiago',hour12:false});
 const link=(symbol:string)=>`https://www.binance.com/en/trade/${symbol.slice(0,-4)}_USDT?type=spot`;
 const isReference=(value:unknown):value is CryptoReference=>value==='BTC'||value==='ETH'||value==='BTC_ETH'||value==='NONE';
-function stored<T>(key:string,fallback:T):T{try{const raw=localStorage.getItem(key);return raw===null?fallback:JSON.parse(raw) as T;}catch{return fallback;}}
-function save(key:string,value:unknown){try{localStorage.setItem(key,JSON.stringify(value));}catch{}}
+const validSymbol=(value:unknown):value is string=>typeof value==='string'&&/^[A-Z0-9]+USDT$/.test(value);
+function parseCryptoSymbols(value:unknown):string[]|undefined{return Array.isArray(value)?[...new Set(value.filter(validSymbol))]:undefined;}
+function parseReferences(value:unknown):Record<string,CryptoReference>|undefined{
+  const record=asRecord(value);if(!record)return undefined;
+  const result:Record<string,CryptoReference>={MSTRBUSDT:'BTC',COINBUSDT:'BTC_ETH'};
+  for(const [symbol,reference] of Object.entries(record))if(validSymbol(symbol)&&isReference(reference))result[symbol]=reference;
+  return result;
+}
+const parseBounded=(min:number,max:number)=>(value:unknown):number|undefined=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max?value:undefined;
+function save(key:string,value:unknown){writePreference(key,value);}
 function lowBand(at?:number){if(at===undefined)return '—';const local=time(at),[hour,minute]=local.split(':').map(Number),half=minute<30?'00–29':'30–59';return `${String(hour).padStart(2,'0')}:${half}`;}
 const contextText=(context?:CryptoContext)=>context?`${pct(context.change30mPct)} 30m · recupera ${pct(context.recoveryPct)}`:'—';
 
@@ -34,11 +43,11 @@ export function PremarketDashboard({rows,availableStocks,now,lastDrops,alertStat
   rows:Record<string,MarketRow>;availableStocks:string[];now:number;alertStates:MutableRefObject<Map<string,PremarketAlertState>>;
   lastDrops:Map<string,LastDrop|undefined>;onAlert:(alert:PremarketNotice)=>void;recentAlerts:RecentAlert[];visible?:boolean;pins:string[];togglePin:(symbol:string)=>void;minimumMovementPct:number;accumulated:AccumulatedSnapshot;
 }){
-  const [cryptoSymbols,setCryptoSymbols]=useState<string[]>(()=>{const raw=stored<unknown>('premarket_crypto_symbols',cryptoProxySymbols);return Array.isArray(raw)?[...new Set(raw.filter((s):s is string=>typeof s==='string'&&/^[A-Z0-9]+USDT$/.test(s)))]:[...cryptoProxySymbols];});
-  const [references,setReferences]=useState<Record<string,CryptoReference>>(()=>{const raw=stored<unknown>('premarket_references',{}),result:Record<string,CryptoReference>={MSTRBUSDT:'BTC',COINBUSDT:'BTC_ETH'};if(raw&&typeof raw==='object'&&!Array.isArray(raw))for(const [symbol,reference] of Object.entries(raw))if(/^[A-Z0-9]+USDT$/.test(symbol)&&isReference(reference))result[symbol]=reference;return result;});
-  const [trackingDrop,setTrackingDrop]=useState(()=>{const raw=stored<number>('premarket_tracking_drop',.5);return Number.isFinite(raw)&&raw>=0&&raw<=100?raw:.5;});
-  const [dropAlert,setDropAlert]=useState(()=>{const raw=stored<number>('premarket_drop_alert',1);return Number.isFinite(raw)&&raw>0&&raw<=100?raw:1;});
-  const [recoveryAlert,setRecoveryAlert]=useState(()=>{const raw=stored<number>('premarket_recovery_alert',.5);return Number.isFinite(raw)&&raw>0&&raw<=100?raw:.5;});
+  const [cryptoSymbols,setCryptoSymbols]=useState<string[]>(()=>readPreference('premarket_crypto_symbols',parseCryptoSymbols,[...cryptoProxySymbols]));
+  const [references,setReferences]=useState<Record<string,CryptoReference>>(()=>readPreference('premarket_references',parseReferences,{MSTRBUSDT:'BTC',COINBUSDT:'BTC_ETH'}));
+  const [trackingDrop,setTrackingDrop]=useState(()=>readPreference('premarket_tracking_drop',parseBounded(0,100),.5));
+  const [dropAlert,setDropAlert]=useState(()=>readPreference('premarket_drop_alert',parseBounded(Number.MIN_VALUE,100),1));
+  const [recoveryAlert,setRecoveryAlert]=useState(()=>readPreference('premarket_recovery_alert',parseBounded(Number.MIN_VALUE,100),.5));
   const [dropFilter,setDropFilter]=useState(0),[recoveryFilter,setRecoveryFilter]=useState(0);
   const [stateFilter,setStateFilter]=useState<'all'|'active'|'newLow'|'failed'|'recovering'|'inactive'>('all');
   const [referenceFilter,setReferenceFilter]=useState<CryptoReference|'ALL'>('ALL');
