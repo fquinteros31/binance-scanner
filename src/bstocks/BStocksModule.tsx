@@ -2,20 +2,13 @@ import { InputMemo } from '../utils/inputMemo';
 import { marketClient } from '../services/market';
 import { tradeJournal } from '../utils/tradeJournal';
 import { sustainedRecovery } from '../utils/sustainedRecovery';
-import { RecoveryBadge } from '../components/RecoveryBadge';
 import { rememberLastDrop } from '../utils/lastUnusualDrop';
-import { LastDropCell } from '../components/LastDropCell';
 import { useCustomRange, type RangeSelection } from '../utils/customRange';
-import { CustomRangeControl } from '../components/CustomRangeControl';
-import { SignalTiming, LiquidityBadge, PositionCell } from '../components/TradeInsights';
 import { reboundFrames, reboundPeriods, type ReboundPeriod } from './reboundFrames';
-import { ReboundCell } from '../components/ReboundCell';
-import { UnusualBadge } from '../components/UnusualBadge';
-import { PaceBadge } from '../components/PaceBadge';
 import { UnusualAlerts } from '../utils/unusualAlerts';
 import { unusualForMode, unusualModeLabels, validUnusualMode, type UnusualAlertMode } from '../utils/unusualMode';
 import { watchChanges, WatchUnusual } from '../utils/watchUnusual';
-import { LowColumns, LowCell, useLowColumns } from '../components/LowColumns';
+import { useLowColumns } from '../components/LowColumns';
 import { rollingLows } from '../utils/rollingLows';
 import { paceScore, momentumScore, unusualScore, intensity } from '../utils/ranking';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -33,8 +26,10 @@ import { stopAlertSounds } from '../utils/audio';
 import { TableViewport } from '../components/ui/TableViewport';
 import { downloadMarkdown, downloadVisibleTable, tableMarkdown } from '../utils/tableMarkdown';
 import { initialListView, saveListView, type TableListViewMode } from '../utils/tableListView';
-import { Dialog } from '../components/ui/Dialog';
-import { NumberField } from '../components/ui/NumberField';
+import { BStocksCatalogSummary } from './BStocksCatalogSummary';
+import { BStocksFilters } from './BStocksFilters';
+import { BStocksDetailDialog } from './BStocksDetailDialog';
+import { buildBStocksCells, type BStocksCellContext } from './BStocksCells';
 import type { PriceSample } from '../utils/pace';
 const value = (n?: number, digits = 2) => n === undefined || !Number.isFinite(n) ? 'Pendiente' : number(n, digits);
 const percent = (n?: number) => n === undefined || !Number.isFinite(n) ? 'Pendiente' : `${n > 0 ? '+' : ''}${number(n, 2)}%`;
@@ -46,13 +41,8 @@ function closedWindowLow(bars:StockRow['bars'],now:number,minutes:number):number
   if(!bars||now-bars.fetchedAt>180000||!values.length||values[0].time>start+300000||values.at(-1)!.closeTime<now-600000)return undefined;
   return Math.min(...values.map(b=>b.low));
 }
-function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2) return <span>Gráfico pendiente</span>;
-  const low = Math.min(...values), high = Math.max(...values), range = high - low || 1;
-  return <svg viewBox="0 0 600 100" className="w-full max-w-2xl h-28" role="img" aria-label="Trayectoria de los últimos 64 cierres de 5 minutos"><polyline fill="none" stroke="currentColor" strokeWidth="2" points={values.map((v, i) => `${i / (values.length - 1) * 596 + 2},${96 - (v - low) / range * 92}`).join(' ')} /></svg>;
-}
 export function BStocksModule({ active, coins, now, pins, togglePin, onRisk, watchSymbols, onWatchChange, onAlarm,rangeSelection,onRangeChange,watchKind='crypto',title }: { watchSymbols?: string[]; onWatchChange?: (s:string[])=>void; onAlarm?: (message:string, events:{symbol:string;reading:UnusualReading}[], scope:'watch'|'bstocks')=>void; active: boolean; coins: ProcessedCoin[]; now: number; pins: string[]; togglePin: (symbol: string) => void; onRisk?: (text:string)=>void;rangeSelection:RangeSelection;onRangeChange:(v:RangeSelection)=>void;watchKind?:'stocks'|'crypto';title?:string }) {
-  const { catalog, data, notice, progress } = useBStocks(active, watchSymbols);
+  const { catalog, fullCatalog, data, notice, progress } = useBStocks(active, watchSymbols);
   const rangePrices=useMemo(()=>new Map(coins.map(c=>[c.symbol,c.lastPrice])),[coins]);
   const customRange=useCustomRange(active,catalog.assets.map(a=>a.symbol),rangePrices,rangeSelection);
   const [onlyEarly,setOnlyEarly]=useState(false);
@@ -60,6 +50,7 @@ export function BStocksModule({ active, coins, now, pins, togglePin, onRisk, wat
   const unusualProfile = watching ? (watchKind === 'stocks' ? 'watch-stocks' : 'watch-crypto') : 'bstocks';
   const unusualCaps = unusualCapabilities(unusualProfile);
   const [draft,setDraft]=useState(''), [watchError,setWatchError]=useState('');
+  const [undoRemoved,setUndoRemoved]=useState<{symbol:string;index:number}|null>(null);
   const [minDrop,setMinDrop]=useState(()=>{try{const n=Number(localStorage.getItem('watch_drop_threshold'));return n>=1.5&&n<=50?n:1.5;}catch{return 1.5;}});
   useEffect(()=>{if(watching)try{localStorage.setItem('watch_drop_threshold',String(minDrop));}catch{}},[minDrop,watching]);
   const alertScope=watching?(watchKind==='stocks'?'watch-bstocks':'watch-crypto'):'bstocks';
@@ -166,35 +157,7 @@ export function BStocksModule({ active, coins, now, pins, togglePin, onRisk, wat
   const heads = [['number','Nº'],['pin','★'],['symbol',watching?'Moneda':'bStock'], ...(watching?[['position','Mi compra']]:[]),['rebound','Mejor rebote'],['recovery','Recuperación 0–100'],['sessionMove','Ranking movimiento sesión EE.UU.'],['state','Estado'],['signalAge','Señal 0–100 / antigüedad'],['lastDrop','Última caída inusual'],['customRange','Mínimo del rango elegido'],['execution','Ejecución'],['unusual',`Inusuales ${unusualCaps.label}`],['price','Precio'],['strength','Fuerza técnica'],['pace','Ritmo'], ...shown.map(p=>[p,p.includes('24h')?p:`${p} ≈`]), ...lowColumns.map(p=>[`low:${p}`,`Dist. mínimo ${p}`]),['entry','Plan de rebote'],['rr','B/R neto'],['trend','Tendencia 1h'],['spread','Spread · diferencial compra/venta'],['rvol','Vol. relativo']];
   const selectedDetail = selected ? displayed.find(item => item.row.asset.symbol === selected) : undefined;
   const summaryKeys = new Set(['number', 'pin', 'symbol', ...(watching ? ['position'] : []), 'rebound', 'recovery', 'state', 'price', 'pace']);
-  const entryCells = ({ row: r, a, rebound: b, visual, multi, alarmReading, recovery, lastDrop, customRange: range }: typeof displayed[number]) => {
-    const cells: Record<string, React.ReactNode> = {};
-    const alert = rowAlerts[r.asset.symbol];
-    const alertActive = !!alert && now - alert.at < 20000;
-    cells.number = catalog.assets.findIndex(x => x.symbol === r.asset.symbol) + 1;
-    cells.pin = <button aria-label={`Estrella ${r.asset.symbol}`} aria-pressed={pins.includes(r.asset.symbol)} onClick={() => togglePin(r.asset.symbol)} className={pins.includes(r.asset.symbol) ? 'text-amber-300' : 'text-slate-500'}>★</button>;
-    cells.symbol = <><a className="font-bold text-cyan-200 hover:underline" href={`https://www.binance.com/en/trade/${r.asset.asset}_USDT?type=spot`} target="_blank" rel="noreferrer">{r.asset.asset} ↗</a><span className="block text-slate-400">{r.asset.underlying} · USDT</span>{alertActive && <div role="status" className="mt-2 rounded border border-current p-1 text-xs font-semibold">🔔 {alert.reason}<span className="block font-normal">Visible durante 20 s</span></div>}</>;
-    if (watching) cells.position = <PositionCell symbol={r.asset.symbol} price={r.quote?.price ?? 0} at={r.quote?.at ?? 0} now={now} />;
-    cells.rebound = <ReboundCell reading={multi.combined} />;
-    cells.recovery = <RecoveryBadge reading={recovery} />;
-    cells.sessionMove = <><strong>{intensity(Math.abs(a.behavior.latest?.net ?? NaN), 1) ?? '—'}/100 · {a.behavior.direction}</strong>{a.behavior.latest && <><small className="block">Sesión {a.behavior.latest.net >= 0 ? '+' : ''}{a.behavior.latest.net.toFixed(2)}% · rango {a.behavior.latest.range.toFixed(2)}%</small><small className="block">{a.behavior.streak ? `${a.behavior.streak} día(s) seguido(s) ${a.behavior.direction.toLowerCase()}` : 'Sin racha definida'}</small></>}</>;
-    cells.state = <><button className={`text-left ${b.eligible ? 'text-emerald-300' : 'text-amber-200'}`} onClick={() => setSelected(selected === r.asset.symbol ? null : r.asset.symbol)}>{Math.round(stateRanks[b.state] / 6 * 100)}/100 · {b.state}</button><small className="block text-slate-400">{!b.fresh && 'Lectura anterior; sin confirmar entrada. '}{b.reasons[0] ?? (b.provisional ? 'Giro observado; aún sin cierre de confirmación' : 'Cierre 5m y avance observado')}</small>{r.bars && <small className="block text-slate-500">Cálculo {new Date(r.bars.fetchedAt).toLocaleTimeString('es-CL')}</small>}</>;
-    cells.signalAge = <SignalTiming scope={watching ? 'watch' : 'bstocks'} symbol={r.asset.symbol} now={now} />;
-    cells.lastDrop = <LastDropCell drop={lastDrop} now={now} />;
-    cells.customRange = range ? <><strong>{range.distance === undefined ? 'Sin precio' : `${range.distance >= 0 ? '+' : ''}${range.distance.toFixed(2)}%`}</strong><small className="block">mín. {value(range.low, 6)}{range.coverage === 'partial' && ' · parcial'}</small></> : <span className="text-slate-500">Sin calcular</span>;
-    cells.execution = <LiquidityBadge volume={r.quote?.volume24h} spread={a.freshBook ? a.spread : undefined} />;
-    cells.unusual = <UnusualBadge reading={watching ? alarmReading : visual.unusual} showWindows={!watching} profile={unusualProfile} />;
-    cells.price = <>{value(r.quote?.price, 6)}{r.quote && !a.freshQuote && <small className="block text-amber-300">Último precio</small>}</>;
-    cells.strength = <>{value(b.score, 0)}{b.score !== undefined ? '/100' : ''}<small className="block text-slate-500">RSI 15m {value(a.rsi, 1)}</small></>;
-    cells.pace = <PaceBadge pace={visual.pace} />;
-    for (const p of shown) cells[p] = <span className={(b.changes[p] ?? 0) < 0 ? 'text-rose-300' : (b.changes[p] ?? 0) > 0 ? 'text-emerald-300' : 'text-slate-400'}>{percent(b.changes[p])}</span>;
-    for (const p of lowColumns) cells[`low:${p}`] = <LowCell lows={visual.lows} period={p} now={now} />;
-    cells.entry = <><span className="block">Entrada {value(b.trigger, 6)}</span><span className="block text-rose-300">Invalida {value(b.stop, 6)}</span><span className="block text-emerald-300">Objetivo {value(b.target, 6)}</span></>;
-    cells.rr = value(b.rr);
-    cells.trend = <>{a.trend ?? 'Pendiente'}<small className="block text-slate-500">Solo contexto</small></>;
-    cells.spread = <>{value(a.spread, 3)}{a.spread !== undefined ? '%' : ''}{r.book && !a.freshBook && <small className="block text-amber-300">Último libro</small>}</>;
-    cells.rvol = <>{value(a.sessions.rvol)}{a.sessions.rvol !== undefined ? '×' : ''}<small className="block text-slate-500">{a.sessions.volumeSessions} {watching ? 'velas de 15m' : 'sesiones'}</small></>;
-    return cells;
-  };
+  const cellContext: BStocksCellContext = { catalog, rowAlerts, now, watching, pins, togglePin, unusualProfile: unusualProfile as BStocksCellContext['unusualProfile'], shown, lowColumns, toggleDetail: (symbol: string) => setSelected(current => current === symbol ? null : symbol) };
   const downloadList = () => {
     const list = listRef.current; if (!list) return;
     const headers = heads.map(([, label]) => label);
@@ -207,24 +170,81 @@ export function BStocksModule({ active, coins, now, pins, togglePin, onRisk, wat
     });
     downloadMarkdown(tableMarkdown(watching ? (title ?? 'Tabla de Mi seguimiento') : 'Tabla de bStocks', headers, body, at, [`Inusuales: ${unusualCaps.description}`]), watching ? (watchKind === 'stocks' ? 'tabla_mi_seguimiento_bstocks' : 'tabla_mi_seguimiento_crypto') : 'tabla_bstocks', at);
   };
+  const normalizedDraft = draft.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const draftCandidate = normalizedDraft ? (normalizedDraft.endsWith('USDT') ? normalizedDraft : `${normalizedDraft}USDT`) : '';
+  const draftAsset = watching && watchKind === 'stocks' && normalizedDraft
+    ? fullCatalog.assets.find(asset => asset.symbol === draftCandidate) ?? fullCatalog.assets.find(asset => asset.underlying.toUpperCase() === normalizedDraft || asset.asset.toUpperCase() === normalizedDraft)
+    : undefined;
+  const draftCoin = watching && watchKind !== 'stocks' && normalizedDraft
+    ? coins.find(coin => coin.symbol === draftCandidate) ?? coins.find(coin => coin.baseAsset.toUpperCase() === normalizedDraft)
+    : undefined;
+  const draftSymbol = watching ? (watchKind === 'stocks' ? draftAsset?.symbol : draftCoin?.symbol) : undefined;
+  const alreadyWatched = !!draftSymbol && !!watchSymbols?.includes(draftSymbol);
+  const watchUnavailableReason = (symbol: string) => {
+    const row = data[symbol];
+    if (watchKind === 'stocks') {
+      const asset = fullCatalog.assets.find(item => item.symbol === symbol);
+      if (!asset) return 'sin catálogo bStocks';
+      if (asset.conflict) return 'conflicto de catálogo';
+      if (row?.trading === false) return 'par Spot no verificado';
+      return '';
+    }
+    if (!coins.some(coin => coin.symbol === symbol)) return 'sin par Spot disponible';
+    if (row?.trading === false) return 'par no operativo';
+    return '';
+  };
+  const addWatchSymbol = () => {
+    if (!watching || !onWatchChange || !watchSymbols) return;
+    if (!normalizedDraft) { setWatchError('Escribe un símbolo o subyacente.'); return; }
+    if (!draftSymbol) { setWatchError(watchKind === 'stocks' ? 'No está en el catálogo bStocks cargado.' : 'Par Spot USDT no disponible en el catálogo cargado.'); return; }
+    if (watchSymbols.includes(draftSymbol)) { setWatchError(''); return; }
+    onWatchChange([...watchSymbols, draftSymbol]);
+    setDraft(''); setWatchError(''); setUndoRemoved(null);
+  };
+  const removeWatchSymbol = (symbol: string) => {
+    if (!watching || !onWatchChange || !watchSymbols) return;
+    const index = watchSymbols.indexOf(symbol);
+    onWatchChange(watchSymbols.filter(item => item !== symbol));
+    setUndoRemoved({ symbol, index: Math.max(0, index) });
+  };
+  const undoRemove = () => {
+    if (!undoRemoved || !watching || !onWatchChange || !watchSymbols) return;
+    if (!watchSymbols.includes(undoRemoved.symbol)) {
+      const next = [...watchSymbols];
+      next.splice(Math.min(undoRemoved.index, next.length), 0, undoRemoved.symbol);
+      onWatchChange(next);
+    }
+    setUndoRemoved(null);
+  };
   return <section aria-label={watching?'Mi seguimiento':'Módulo bStocks'} className="min-w-0 space-y-4">
     {watching && <p className="text-xs text-slate-400">Inusuales ({unusualCaps.label}): {unusualCaps.description} Solo cruces nuevos; visibles durante 5 minutos. Alarma tras 10 segundos de persistencia y una nueva cotización, si el sonido está habilitado.</p>}
-    {watching && <div className="flex flex-wrap gap-2 text-xs"><input aria-label="Añadir moneda a seguimiento" className="bg-slate-900 p-2 border border-slate-700 rounded" placeholder="BTC o BTC_USDT" value={draft} onChange={e=>setDraft(e.target.value)} /><button onClick={()=>{let symbol=draft.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!symbol.endsWith('USDT'))symbol+='USDT';if(!coins.some(c=>c.symbol===symbol)){setWatchError('Par Spot USDT no disponible en el catálogo cargado');return;}onWatchChange?.([...new Set([...watchSymbols!,symbol])]);setDraft('');setWatchError('');}}>Añadir</button>{watchSymbols!.map(s=><button key={s} onClick={()=>onWatchChange?.(watchSymbols!.filter(v=>v!==s))}>{s} ×</button>)}{watchError&&<span role="alert">{watchError}</span>}<label>Inusuales desde ± <select aria-label="Umbral inusuales seguimiento" className="bg-slate-900 p-2" value={minDrop} onChange={e=>setMinDrop(+e.target.value)}>{[1.5,2,3,5,8,10,15,20].map(n=><option key={n} value={n}>{n}%</option>)}</select></label></div>}
-    <div className="rounded-xl border border-cyan-800 bg-slate-900 p-4 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-cyan-300 text-lg">{title??(watching?'Mi seguimiento':'bStocks · rebotes tempranos')}</h2><span className="text-sm">{watching&&watchKind==='crypto'?'Mercado cripto · 24/7':`${usSession(now).label} · Nueva York`}</span></div>
-      <p className="text-xs text-slate-400">{catalog.assets.length} activos siempre visibles · Analizados {progress.done}/{progress.total} pares Spot · {rows.filter(x => x.rebound.eligible).length} señales de rebote con condiciones de entrada. Precios en vivo; libro cada 10 s; recálculo conservando lecturas.</p>
-      <p className="text-xs text-slate-400">Recuperación tras caída rápida o constante. «Entrada temprana» es provisional; «Rebote confirmado 5m» exige cierre. La tendencia de 1 h aporta contexto y no bloquea un giro temprano. Catálogo {catalog.fallback ? 'guardado' : 'renovado'}: {new Date(catalog.fetchedAt).toLocaleString('es-CL')}.</p>
-      {notice && <p role="status" className="text-xs text-amber-300">{notice}</p>}
-    </div>
-    <div className="rounded-xl border border-slate-800 p-3 text-xs flex flex-wrap gap-3 items-center"><strong>Mostrar timeframes</strong>{periods.map(p => <label className="flex gap-1 items-center" key={p}><input type="checkbox" checked={shown.includes(p)} onChange={() => setShown(old => periods.filter(x => x === p ? !old.includes(x) : old.includes(x)))} />{p}</label>)}<span className="text-slate-500">Solo cambia columnas; todas las monedas siguen visibles.</span></div>
-    <div className="flex flex-wrap gap-3 text-xs"><button className={`${button} ${alertsEnabled?'border-emerald-500 text-emerald-300':'border-rose-500 text-rose-300'}`} aria-pressed={alertsEnabled} onClick={()=>setAlertsEnabled(v=>{if(v)stopAlertSounds();return !v;})}>{alertsEnabled?'Alertas activadas · desactivar':'Alertas desactivadas · activar'}</button><label className="flex items-center gap-2"><input type="checkbox" checked={weaknessAlertsEnabled} onChange={e=>{const enabled=e.target.checked;setWeaknessAlertsEnabled(enabled);if(!enabled){stopAlertSounds();setRowAlerts(previous=>{const next={...previous};for(const symbol in next)if(next[symbol].reason==='Rebote pierde fuerza')delete next[symbol];return next;});}}}/>Avisar «rebote pierde fuerza»</label><label className="flex items-center gap-2">Avisos inusuales <select aria-label={`Dirección de avisos inusuales ${title??'bStocks'}`} className="bg-slate-900 border border-slate-700 rounded p-2" value={alertMode} onChange={e=>setAlertMode(e.target.value as UnusualAlertMode)}>{(Object.entries(unusualModeLabels) as [UnusualAlertMode,string][]).map(([mode,label])=><option key={mode} value={mode}>{label}</option>)}</select></label></div>
-    {(!watching||watchKind==='stocks')&&<p className="text-xs text-slate-400">Mínimo perdido bStocks: primero debe intentar rebotar +0,6% desde el mínimo de la señal, o cerrar dos velas verdes de 1m con al menos +0,3%. Un cruce en vivo bajo el mínimo se avisa como provisional; un cierre 1m bajo él, como confirmado. Se exige un margen mínimo de 0,15% o dos veces el diferencial de compra y venta (spread). El aviso indica si también perdió los mínimos de 4 h o 24 h cuando hay datos completos.</p>}
-    <p className="text-xs text-slate-400">Entrada temprana: recuperación menor de 1/3 de la caída y menor de 3% desde el mínimo, con giro observado. Una subida previa fuerte bloquea pequeños retrocesos. Mejor rebote prioriza los períodos elegibles y añade coincidencia entre períodos; no es probabilidad.</p>
-    <button className={button} aria-pressed={onlyEarly} onClick={()=>setOnlyEarly(v=>!v)}>{onlyEarly?'Mostrar todas':'Recuperación sostenida ≥70'}</button>
-    <LowColumns selected={lowColumns} onChange={setLowColumns} />
-    <CustomRangeControl value={rangeSelection} onChange={onRangeChange} status={customRange.status} failed={customRange.counts.failed} onRetry={customRange.retryFailed}/>
+    {watching && <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs" data-testid="watch-manager">
+      <p className="text-slate-300"><span className="font-semibold text-amber-300">☆</span> marca un favorito en la tabla; <strong>«Añadir a seguimiento»</strong> incorpora el símbolo a esta lista. Son acciones distintas.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex flex-wrap items-center gap-1 text-slate-300">Añadir a seguimiento
+          <input aria-label="Añadir moneda a seguimiento" className="min-h-9 rounded border border-slate-700 bg-slate-900 p-2" placeholder={watchKind === 'stocks' ? 'Buscar símbolo o subyacente (NVDABUSDT o NVDA)…' : 'Buscar símbolo (BTC o BTC_USDT)…'} value={draft} onChange={e => { setDraft(e.target.value); setWatchError(''); }} onKeyDown={e => { if (e.key === 'Enter') addWatchSymbol(); }} />
+        </label>
+        <button type="button" className={button} onClick={addWatchSymbol} disabled={!normalizedDraft || alreadyWatched}>Añadir a seguimiento</button>
+        {alreadyWatched && <span role="status" data-testid="watch-already" className="text-emerald-300">Ya en seguimiento</span>}
+        {watchError && <span role="alert" className="text-rose-300">{watchError}</span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {watchSymbols.map(symbol => {
+          const reason = watchUnavailableReason(symbol);
+          return <span key={symbol} className="inline-flex min-h-9 items-center gap-1 rounded-full border border-slate-700 bg-slate-950 px-2">
+            <span className={reason ? 'text-amber-200' : 'text-slate-200'}>{symbol}</span>
+            {reason && <span className="text-rose-300">· {reason}</span>}
+            <button type="button" className="min-h-7 min-w-7 rounded-full px-1 text-slate-300 hover:text-white" aria-label={`Quitar ${symbol} de seguimiento`} onClick={() => removeWatchSymbol(symbol)}>×</button>
+          </span>;
+        })}
+        {!watchSymbols.length && <span className="text-slate-500">Sin símbolos en esta lista.</span>}
+        {undoRemoved && <button type="button" className={button} onClick={undoRemove}>Deshacer quitar {undoRemoved.symbol}</button>}
+      </div>
+      <label className="flex items-center gap-1">Inusuales desde ± <select aria-label="Umbral inusuales seguimiento" className="bg-slate-900 p-2" value={minDrop} onChange={e => setMinDrop(+e.target.value)}>{[1.5, 2, 3, 5, 8, 10, 15, 20].map(n => <option key={n} value={n}>{n}%</option>)}</select></label>
+    </div>}
+    <BStocksCatalogSummary catalog={catalog} now={now} progress={progress} notice={notice} watching={watching} watchKind={watchKind} title={title} counts={{ verified: rows.filter(r => r.row.trading === true).length, withoutData: rows.filter(r => !r.row.asset.conflict && (r.row.trading !== true || !r.row.bars || !!r.row.error)).length, conflicts: rows.filter(r => r.row.asset.conflict).length }} lastCandleAt={rows.reduce((latest, r) => Math.max(latest, r.rebound.fast.at(-1)?.closeTime ?? 0), 0) || undefined} />
+    <BStocksFilters shown={shown} onShownChange={setShown} alertsEnabled={alertsEnabled} onToggleAlerts={() => setAlertsEnabled(v => { if (v) stopAlertSounds(); return !v; })} weaknessAlertsEnabled={weaknessAlertsEnabled} onWeaknessChange={enabled => { setWeaknessAlertsEnabled(enabled); if (!enabled) { stopAlertSounds(); setRowAlerts(previous => { const next = { ...previous }; for (const symbol in next) if (next[symbol].reason === 'Rebote pierde fuerza') delete next[symbol]; return next; }); } }} alertMode={alertMode} onAlertModeChange={setAlertMode} title={title} watching={watching} watchKind={watchKind} onlyEarly={onlyEarly} onToggleOnlyEarly={() => setOnlyEarly(v => !v)} lowColumns={lowColumns} onLowColumnsChange={setLowColumns} rangeSelection={rangeSelection} onRangeChange={onRangeChange} customRange={customRange} fee={fee} onFeeChange={setFee} />
     <div className="flex flex-wrap gap-3 items-center text-xs">
-      <NumberField label="Comisión por lado (%)" value={fee} onChange={value => setFee(Math.min(2, Math.max(0, value)))} min={0} max={2} help="Comisión por lado; 0,1 equivale a 0,1 %." className="w-36" inputClassName="w-20" />
       <div className="flex items-center gap-1" role="group" aria-label={`Vista de ${title ?? (watching ? 'Mi seguimiento' : 'bStocks')}`}>
         <button type="button" className={`${button} ${viewMode === 'table' ? 'border-cyan-500 text-cyan-200' : ''}`} aria-pressed={viewMode === 'table'} aria-label={`Vista de tabla de ${title ?? (watching ? 'Mi seguimiento' : 'bStocks')}`} onClick={() => changeView('table')}>Tabla</button>
         <button type="button" className={`${button} ${viewMode === 'list' ? 'border-cyan-500 text-cyan-200' : ''}`} aria-pressed={viewMode === 'list'} aria-label={`Vista de lista de ${title ?? (watching ? 'Mi seguimiento' : 'bStocks')}`} onClick={() => changeView('list')}>Lista</button>
@@ -241,11 +261,11 @@ export function BStocksModule({ active, coins, now, pins, togglePin, onRisk, wat
       <span className="text-slate-500">{displayed.length} activo{displayed.length === 1 ? '' : 's'}</span>
     </div>}
     {viewMode === 'table' ? <TableViewport label={watching?`Desplazar columnas de ${title??'Mi seguimiento'}`:'Desplazar columnas de bStocks'} testId="bstocks-table-scroll"><table ref={tableRef} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} className="w-full text-xs border-collapse" aria-label={watching?(title??'Tabla de Mi seguimiento'):'Tabla de bStocks'}><thead className="bg-slate-900 text-slate-400"><tr>{heads.map(([key, label]) => <th key={key} aria-sort={sort.field === key ? sort.asc ? 'ascending' : 'descending' : 'none'} className="p-2 text-left"><button onClick={() => sortRows(key)}>{label}{sort.field === key ? sort.asc ? ' ?' : ' ?' : ''}</button></th>)}</tr></thead>
-      <tbody>{displayed.map(entry => { const r = entry.row, b = entry.rebound, cells = entryCells(entry); const alert = rowAlerts[r.asset.symbol]; const alertActive = !!alert && now - alert.at < 20000; return <tr key={r.asset.symbol} id={`bstock-${r.asset.symbol}`} data-alert-active={alertActive} className={`border-b border-slate-800 align-top ${alertActive ? (alert.kind === 'unusual' ? 'bg-violet-950/70 ring-1 ring-inset ring-violet-400' : 'bg-rose-950/70 ring-1 ring-inset ring-rose-400') : b.eligible ? 'bg-emerald-950/30' : 'hover:bg-slate-900/60'}`}>
+      <tbody>{displayed.map(entry => { const r = entry.row, b = entry.rebound, cells = buildBStocksCells(entry, cellContext); const alert = rowAlerts[r.asset.symbol]; const alertActive = !!alert && now - alert.at < 20000; return <tr key={r.asset.symbol} id={`bstock-${r.asset.symbol}`} data-alert-active={alertActive} className={`border-b border-slate-800 align-top ${alertActive ? (alert.kind === 'unusual' ? 'bg-violet-950/70 ring-1 ring-inset ring-violet-400' : 'bg-rose-950/70 ring-1 ring-inset ring-rose-400') : b.eligible ? 'bg-emerald-950/30' : 'hover:bg-slate-900/60'}`}>
         {heads.map(([key]) => <td key={key} data-testid={key === 'entry' ? 'bstock-plan' : undefined} className={key === 'number' ? 'p-2 text-slate-500' : key === 'state' ? 'p-2 min-w-40 max-w-48' : key === 'entry' ? 'p-2 whitespace-nowrap' : 'p-2'}>{cells[key]}</td>)}
       </tr>; })}</tbody>
     </table></TableViewport> : <ul ref={listRef} data-testid="bstocks-list" className="min-w-0 space-y-2">{displayed.map(entry => {
-      const r = entry.row, b = entry.rebound, cells = entryCells(entry);
+      const r = entry.row, b = entry.rebound, cells = buildBStocksCells(entry, cellContext);
       const alert = rowAlerts[r.asset.symbol]; const alertActive = !!alert && now - alert.at < 20000; const open = expanded === r.asset.symbol; const detailId = `bstocks-detail-${viewKey}-${r.asset.symbol}`;
       return <li key={r.asset.symbol} id={`bstock-list-${r.asset.symbol}`} data-testid="bstocks-list-item" data-row-key={r.asset.symbol} data-alert-active={alertActive} className={`min-w-0 space-y-2 rounded-xl border p-3 text-xs ${alertActive ? (alert.kind === 'unusual' ? 'border-violet-400 bg-violet-950/70' : 'border-rose-400 bg-rose-950/70') : b.eligible ? 'border-emerald-800 bg-emerald-950/30' : 'border-slate-800 bg-slate-900'}`}>
         <div className="flex min-w-0 items-start gap-2">
@@ -261,22 +281,7 @@ export function BStocksModule({ active, coins, now, pins, togglePin, onRisk, wat
         </dl>
       </li>;
     })}</ul>}
-    <Dialog
-      open={!!selectedDetail}
-      onClose={() => setSelected(null)}
-      width="2xl"
-      title={selectedDetail ? `${selectedDetail.row.asset.asset} · recuperación desde mínimos recientes` : ''}
-      description={selectedDetail ? 'Últimos 64 cierres de 5 min y contexto de la recuperación observada.' : undefined}
-      actions={selectedDetail ? <a className="text-cyan-300 underline" href={`https://www.binance.com/en/trade/${selectedDetail.row.asset.asset}_USDT?type=spot`} target="_blank" rel="noreferrer">Abrir gráfico en Binance ↗</a> : undefined}
-    >
-      {selectedDetail && <div className="space-y-3 text-xs text-slate-300">
-        <div className="text-cyan-300"><Sparkline values={selectedDetail.rebound.fast.slice(-64).map(k => k.close)} /></div>
-        <p className="text-slate-400">Últimos 64 cierres de 5 min. {selectedDetail.rebound.reasons.join(' · ') || (selectedDetail.rebound.provisional ? 'Recuperación temprana observada, todavía sin confirmación de cierre. Mayor posibilidad de giro fallido.' : 'Rebote con cierre de 5 minutos y avance observado; no garantiza continuidad.')}</p>
-        <p>Mínimo del tramo ({selectedDetail.rebound.lowPeriod ?? 'pendiente'}): {value(selectedDetail.rebound.low, 6)} · Recuperado de la caída: {selectedDetail.rebound.recoveredShare === undefined ? 'Pendiente' : percent(selectedDetail.rebound.recoveredShare * 100)} · ATR 5m: {value(selectedDetail.rebound.atr, 6)} · Compras agresoras 5m: {percent(selectedDetail.rebound.buyers)} · VWAP sesión {selectedDetail.a.sessions.date ?? 'pendiente'}: {value(selectedDetail.a.sessions.vwap, 6)} · Gap del token: {percent(selectedDetail.a.sessions.gap)}</p>
-        <details className="text-slate-400"><summary className="cursor-pointer">Caídas comparadas por ventana</summary>{selectedDetail.rebound.windows.map(w => <p key={w.period}>{w.period}: caída {percent(-w.fall)} · desde mínimo {percent(w.distance)} · vela {new Date(w.lowAt).toLocaleString('es-CL')}</p>)}<p>Se elige la mayor caída ponderada por cercanía al mínimo: caída / (1 + 3 × distancia). Empates: ventana más corta. Cada máximo precede al mínimo; no se supone el orden de los extremos dentro de una misma vela.</p></details>
-        <p className="text-slate-400">El objetivo es recuperar un tercio del descenso observado; es una referencia, no una previsión. La invalidación pertenece a esta lectura: si abres una posición, no la desplaces hacia abajo para seguir una nueva caída. El diferencial de compra y venta (spread) y el deslizamiento pueden impedir salir al precio esperado.</p>
-      </div>}
-    </Dialog>
+    <BStocksDetailDialog detail={selectedDetail} onClose={() => setSelected(null)} />
     <p className="text-xs text-slate-500">Rebotes independientes por ventana. Recuperación = (precio − mínimo) / (máximo anterior − mínimo); debe ser menor de 1/3 y la distancia al mínimo menor de 3%. Cada período conserva su mínimo y fecha. Prioridad alta exige giro, datos recientes, diferencial de compra y venta (spread) ≤0,30% y B/R neto ≥1,2. El contexto de 14 días bloquea retrocesos pequeños después de subidas fuertes; volver a un mínimo ya rebotado se distingue como retesteo. Inusuales ({unusualCaps.label}): {unusualCaps.description} Solo se muestran al cruzar el umbral actual. Avisos tras 10 s y nueva cotización; pausa de 5 min por episodio. Ritmo usa velas cerradas de 1 min. Las puntuaciones no son probabilidades. En seguimiento, los meses de mínimos son meses calendario, con resolución diaria.</p>
   </section>;
 }

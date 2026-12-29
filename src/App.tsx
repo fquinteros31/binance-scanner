@@ -16,6 +16,7 @@ import { BStocksModule } from './bstocks/BStocksModule';
 import { formatPrice } from './utils/binance';
 import type { DropKind } from './utils/dropContext';
 import { sharedPins } from './utils/pins';
+import { mergeWatchList, partitionWatchSymbols } from './utils/watchLists';
 import { matchesMomentum, type MomentumFilter } from './utils/momentum';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AlertTrigger, BottomTimeframe, DropMetric, FilterConfig, NotificationConfig, ProcessedCoin, ScannerModule, SoundConfig, SoundTone } from './types';
@@ -196,8 +197,9 @@ export default function App() {
   useEffect(() => { setHasLoadedScanner(false); }, [activeModule]);
   useEffect(() => { if (!market.loading && (market.coins.length > 0 || market.progress.total > 0)) setHasLoadedScanner(true); }, [market.loading, market.coins.length, market.progress.total]);
   const bstockSymbols=market.stockSymbols;
-  const watchedBStocks=useMemo(()=>watchSymbols.filter(s=>bstockSymbols.has(s)),[watchSymbols,bstockSymbols]);
-  const watchedCrypto=useMemo(()=>watchSymbols.filter(s=>!bstockSymbols.has(s)),[watchSymbols,bstockSymbols]);
+  const watched = useMemo(() => partitionWatchSymbols(watchSymbols, bstockSymbols), [watchSymbols, bstockSymbols]);
+  const watchedBStocks = watched.stocks;
+  const watchedCrypto = watched.crypto;
   useEffect(() => { setSelected(null); setNotice(null); setPointerInside(false); setKeyboardInside(false); setTouchUntil(0); stopAlertSounds(); }, [destination.kind]);
   const visualMarket = useDisplayMemory(market.coins, activeModule, bottom.timeframes, market.now);
   const metrics = activeModule === 'dips' ? filter.selectedMetrics : activeModule === 'pumps' ? pump.metrics : [];
@@ -610,8 +612,8 @@ export default function App() {
       <div id="module-panel-markets" role="tabpanel" aria-labelledby="module-tab-markets" hidden={!marketsActive}><OpenMarketsDashboard active={marketsActive} pins={pins} togglePin={togglePin} onDeliverAlert={deliverOpenMarketsAlert}/></div>
       <div id="module-panel-bstocks" role="tabpanel" aria-labelledby="module-tab-bstocks" hidden={!bstocksActive}><BStocksModule rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} active={bstocksActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} /></div>
       <div id="module-panel-watch" role="tabpanel" aria-labelledby="module-tab-watch" hidden={!watchActive}>
-        <BStocksModule watchKind="stocks" title="Mi seguimiento · bStocks" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedBStocks} onWatchChange={next=>setWatchSymbols([...new Set([...watchedCrypto,...next])])} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />
-        <BStocksModule watchKind="crypto" title="Mi seguimiento · criptomonedas" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedCrypto} onWatchChange={next=>setWatchSymbols([...new Set([...watchedBStocks,...next])])} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />
+        <BStocksModule watchKind="stocks" title="Mi seguimiento · bStocks" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedBStocks} onWatchChange={next=>setWatchSymbols(mergeWatchList(watchedCrypto,next))} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />
+        <BStocksModule watchKind="crypto" title="Mi seguimiento · criptomonedas" rangeSelection={rangeSelection} onRangeChange={setRangeSelection} onRisk={riskAlarm} onAlarm={specialAlarm} watchSymbols={watchedCrypto} onWatchChange={next=>setWatchSymbols(mergeWatchList(watchedBStocks,next))} active={watchActive} coins={market.coins} now={market.now} pins={pins} togglePin={togglePin} />
       </div>
       {scannerActive && <div id={`module-panel-${activeModule}`} role="tabpanel" aria-labelledby={`module-tab-${activeModule}`}>
       {rateLimit.blocked && <AsyncState variant="limited" title={pauseLabel} detail="La pausa rige solo esta pestaña; el worker de reportes mantiene su propio presupuesto independiente." actionLabel="Reintentar" onAction={() => {}} actionDisabled />}

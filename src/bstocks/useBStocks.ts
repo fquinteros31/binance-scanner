@@ -142,5 +142,5 @@ export function useBStocks(active: boolean, watchSymbols?: string[]) {
     run();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [active, assets]);
-  return { catalog: { ...catalog, assets }, data, notice, progress };
+  return { catalog: { ...catalog, assets }, fullCatalog: catalog, data, notice, progress };
 }

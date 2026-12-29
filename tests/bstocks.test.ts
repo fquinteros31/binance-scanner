@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyzeStock, type StockRow } from '../src/bstocks/analysis';
 import { usSession } from '../src/bstocks/session';
-import { parseCatalog, initialCatalog } from '../src/bstocks/catalog';
+import { parseCatalog, initialCatalog, catalogOriginLabel } from '../src/bstocks/catalog';
+import { mergeWatchList, partitionWatchSymbols } from '../src/utils/watchLists';
 import { stockReport } from '../src/bstocks/report';
 import type { Candle } from '../src/utils/analysis';
 import { reboundReading, periods } from '../src/bstocks/rebound';
@@ -37,6 +38,42 @@ test('catalog classification is explicit, deduplicated and conflicting metadata 
   assert.equal(parseCatalog([row, { ...row, multiplier: '2' }])[0].conflict, true);
   assert.throws(() => parseCatalog([{ ...row, type: 1 }]));
   assert.ok(initialCatalog().assets.length > 10);
+});
+test('G02 catalog origin, conflicting duplicate identity and watch lists keep symbols apart', () => {
+  const row = (cs: string, ticker: string, contract: string) => ({ type: 3, cs, ticker, multiplier: '1', contractAddress: contract, chainId: '56' });
+  const a = row('AAAUSDT', 'AAA', '0x' + 'a'.repeat(40));
+  const b = row('BBBUSDT', 'BBB', '0x' + 'b'.repeat(40));
+  const parsed = parseCatalog([a, b, { ...a, contractAddress: '0x' + 'c'.repeat(40) }]);
+  assert.equal(parsed.length, 2);
+  const conflicted = parsed.find(item => item.symbol === 'AAAUSDT')!;
+  const other = parsed.find(item => item.symbol === 'BBBUSDT')!;
+  assert.equal(conflicted.conflict, true);
+  assert.equal(conflicted.contract, undefined);
+  assert.equal(conflicted.multiplier, undefined);
+  assert.equal(other.conflict, false);
+  assert.equal(other.underlying, 'BBB');
+  assert.equal(other.contract, b.contractAddress);
+  assert.equal(catalogOriginLabel({ assets: parsed, fetchedAt: 1, fallback: false, source: 'network' }), 'consulta en esta sesión');
+  assert.equal(catalogOriginLabel({ assets: parsed, fetchedAt: 1, fallback: true, source: 'cache' }), 'caché local verificada');
+  assert.equal(catalogOriginLabel({ assets: parsed, fetchedAt: 1, fallback: true }), 'copia incluida en la app');
+
+  const first = partitionWatchSymbols(['AAAUSDT', 'BTCUSDT', 'AAAUSDT', 'bad'], new Set(['AAAUSDT']));
+  assert.deepEqual(first, { stocks: ['AAAUSDT'], crypto: ['BTCUSDT'] });
+  const moved = partitionWatchSymbols(['AAAUSDT', 'BTCUSDT'], new Set(['AAAUSDT', 'BTCUSDT']));
+  assert.deepEqual(moved, { stocks: ['AAAUSDT', 'BTCUSDT'], crypto: [] });
+  assert.deepEqual(mergeWatchList(['BTCUSDT'], ['AAAUSDT', 'NVDABUSDT']), ['BTCUSDT', 'AAAUSDT', 'NVDABUSDT']);
+  assert.deepEqual(mergeWatchList(['BTCUSDT', 'AAAUSDT'], []), ['BTCUSDT', 'AAAUSDT']);
+});
+test('G02 general report bounds coverage, time and limitations', () => {
+  const first = fixture();
+  const second: StockRow = { ...fixture(), asset: { ...fixture().asset, symbol: 'TEST2USDT', asset: 'TEST2B', underlying: 'TEST2', conflict: true }, trading: false, error: 'offline' };
+  const catalog = { assets: [first.asset, second.asset], fetchedAt: now - 1e6, fallback: true, source: 'cache' as const };
+  const report = stockReport([first, second], catalog, now, .1);
+  assert.match(report, /Cobertura: 2 activos; 1 con Spot verificado; 1 sin datos o no operables; 1 con conflicto de catálogo\./);
+  assert.match(report, /origen: caché local verificada/);
+  assert.match(report, /Exportado: 2026-09-14T16:01:00\.000Z/);
+  assert.match(report, /Limitaciones: datos públicos del token/);
+  assert.match(report, /No ejecutar|exportar no ejecuta consultas/);
 });
 test('favorable setup requires session-confirmed volume, fresh data, structural levels and net RR', () => {
   const r = fixture(), a = analyzeStock(r, now, .1);

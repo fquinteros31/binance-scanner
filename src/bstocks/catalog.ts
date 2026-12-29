@@ -2,7 +2,11 @@ import { SharedRequests } from '../services/sharedRequest';
 import bundled from './catalog.json';
 export const catalogUrl = 'https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/market/token/rwa/stock/detail/list/ai?type=3';
 export type BStock = { symbol: string; asset: string; underlying: string; multiplier?: number; contract?: string; chain?: string; conflict: boolean };
-export type Catalog = { assets: BStock[]; fetchedAt: number; fallback: boolean };
+export type CatalogSource = 'bundled' | 'cache' | 'network';
+export type Catalog = { assets: BStock[]; fetchedAt: number; fallback: boolean; source?: CatalogSource };
+export function catalogOriginLabel(catalog: Catalog) {
+  return catalog.source === 'network' ? 'consulta en esta sesión' : catalog.source === 'cache' ? 'caché local verificada' : 'copia incluida en la app';
+}
 export function parseCatalog(raw: unknown): BStock[] {
   if (!Array.isArray(raw)) throw new Error('Catálogo bStocks inválido');
   const assets = new Map<string, BStock>();
@@ -23,10 +27,10 @@ const catalogRequests = new SharedRequests<Catalog>();
 export const catalogTtl = 60 * 60_000;
 export function initialCatalog(): Catalog {
   if (memoryCatalog) return memoryCatalog;
-  let best: Catalog = { assets: parseCatalog(bundled.data), fetchedAt: bundled.fetchedAt, fallback: true };
+  let best: Catalog = { assets: parseCatalog(bundled.data), fetchedAt: bundled.fetchedAt, fallback: true, source: 'bundled' };
   try {
     const saved = JSON.parse(localStorage.getItem('bstocks_catalog_v1') || 'null');
-    if (saved?.fetchedAt > best.fetchedAt && saved.fetchedAt <= Date.now()) best = { assets: parseCatalog(saved.data), fetchedAt: saved.fetchedAt, fallback: true };
+    if (saved?.fetchedAt > best.fetchedAt && saved.fetchedAt <= Date.now()) best = { assets: parseCatalog(saved.data), fetchedAt: saved.fetchedAt, fallback: true, source: 'cache' };
   } catch { /* The bundled official snapshot works in restricted iframes too. */ }
   memoryCatalog = best;
   return best;
@@ -42,7 +46,7 @@ export async function fetchCatalog(signal: AbortSignal): Promise<Catalog> {
     if (raw.code !== '000000') throw new Error('Catálogo no disponible');
     const assets = parseCatalog(raw.data), fetchedAt = Date.now();
     try { localStorage.setItem('bstocks_catalog_v1', JSON.stringify({ data: raw.data, fetchedAt })); } catch { /* Optional cache. */ }
-    memoryCatalog = { assets, fetchedAt, fallback: false };
+    memoryCatalog = { assets, fetchedAt, fallback: false, source: 'network' };
     return memoryCatalog;
   }, signal);
 }

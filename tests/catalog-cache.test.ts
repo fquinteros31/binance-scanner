@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchCatalog, initialCatalog, catalogTtl } from '../src/bstocks/catalog';
+import { fetchCatalog, initialCatalog, catalogTtl, catalogOriginLabel } from '../src/bstocks/catalog';
 
 test('catalogue shares downloads and cancellations, reuses fresh data and retries expired failures',async()=>{
   const originalFetch=globalThis.fetch,originalNow=Date.now;
@@ -13,6 +13,7 @@ test('catalogue shares downloads and cancellations, reuses fresh data and retrie
     a.abort();await assert.rejects(first,{name:'AbortError'});assert.equal(upstream?.aborted,false);
     finish(new Response(JSON.stringify({code:'000000',data:[{type:3,cs:'TESTBUSDT',ticker:'TEST'}]})));
     const catalog=await second;assert.equal(catalog.assets[0].symbol,'TESTBUSDT');
+    assert.equal(catalog.fallback,false);assert.equal(catalog.source,'network');assert.equal(catalogOriginLabel(catalog),'consulta en esta sesión');
     assert.equal(await fetchCatalog(new AbortController().signal),catalog);assert.equal(calls,1);
     now+=catalogTtl+1;
     const expired=fetchCatalog(new AbortController().signal);finish(new Response('{}',{status:502}));

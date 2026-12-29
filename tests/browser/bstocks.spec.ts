@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { openModule } from './fixtures/navigation';
 test.setTimeout(90000);
-async function fixture(page: Page, majors = false) {
+async function fixture(page: Page, majors = false, options: { failCatalog?: boolean } = {}) {
   const errors: string[] = [], calls: URL[] = [];
   let failBars = false;
   let firstPrice = 100;
@@ -9,7 +10,7 @@ async function fixture(page: Page, majors = false) {
   page.on('pageerror', e => errors.push(e.message));
   await page.clock.install({ time: new Date('2026-09-14T16:01:00Z') });
   await page.routeWebSocket(/binance\.vision/, socket => socket.close());
-  await page.route('https://www.binance.com/bapi/**', route => route.fulfill({ json: { code: '000000', data: ['NVDAB','TSLAB','FAKEB'].map(s => ({ type: 3, cs: s + 'USDT', ticker: s.slice(0, -1), symbol: s, multiplier: '1', chainId: '56' })) } }));
+  await page.route('https://www.binance.com/bapi/**', route => options.failCatalog ? route.fulfill({ status: 502, json: {} }) : route.fulfill({ json: { code: '000000', data: ['NVDAB','TSLAB','FAKEB'].map(s => ({ type: 3, cs: s + 'USDT', ticker: s.slice(0, -1), symbol: s, multiplier: '1', chainId: '56' })) } }));
   await page.route('https://data-api.binance.vision/api/v3/**', async route => {
     const url = new URL(route.request().url()); calls.push(url);
     let now:number;try{now=await page.evaluate(()=>Date.now());}catch{await route.abort().catch(()=>{});return;}
@@ -138,10 +139,90 @@ test('bStocks keeps favorites and live prices through reload and shares its Bina
   const f=await fixture(page);await page.getByRole('tab',{name:/bStocks/}).click();
   const row=page.locator('#bstock-NVDABUSDT'),star=row.getByRole('button',{name:'Estrella NVDABUSDT'});
   await expect(row).toBeVisible();await star.click();await expect(star).toHaveAttribute('aria-pressed','true');
-  await expect(row.getByRole('link',{name:'NVDAB ↗'})).toHaveAttribute('href','https://www.binance.com/en/trade/NVDAB_USDT?type=spot');
+  await expect(row.getByRole('link',{name:'NVDABUSDT ↗'})).toHaveAttribute('href','https://www.binance.com/en/trade/NVDAB_USDT?type=spot');
   f.price(99.4);await page.clock.fastForward(11000);await expect(row.getByRole('cell',{name:'99.4',exact:true})).toBeVisible();
   await page.reload();await expect(page.getByRole('tab',{name:/Mercados abiertos/})).toHaveAttribute('aria-selected','true');
   await page.getByRole('tab',{name:/bStocks/}).click();await expect(star).toHaveAttribute('aria-pressed','true');
   await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('binance_scanner_pins')??'[]'))).toContain('NVDABUSDT');
+  expect(f.errors).toEqual([]);
+});
+
+test('G02 bStocks shows catalog origin, coverage counts, distinct identifiers and separated detail', async ({ page }) => {
+  const f = await fixture(page);
+  await page.getByRole('tab', { name: /bStocks/ }).click();
+  await expect(page.getByText('Analizados 2/2', { exact: false })).toBeVisible({ timeout: 20000 });
+  const summary = page.getByTestId('bstocks-catalog-summary');
+  await expect(summary).toBeVisible();
+  await expect(summary).toContainText(/Origen: (consulta en esta sesión|caché local verificada|copia incluida en la app)/);
+  await expect(summary).toContainText('Verificados: 2');
+  await expect(summary).toContainText('Sin datos: 1');
+  await expect(summary).toContainText('Conflictos: 0');
+  const session = page.getByTestId('bstocks-session-summary');
+  await expect(session).toContainText('Sesión regular de referencia');
+  await expect(session).toContainText('horario 09:30–16:00');
+  await expect(session).toContainText('última vela 5m cerrada');
+  const row = page.locator('#bstock-NVDABUSDT');
+  await expect(row.getByRole('link', { name: 'NVDABUSDT ↗' })).toBeVisible();
+  await expect(row).toContainText('Subyacente: NVDA');
+  await expect(row).toContainText('Activo: NVDAB');
+  await row.locator('button').filter({ hasText: /\/100 · / }).first().click();
+  const dialog = page.getByRole('dialog', { name: /recuperación desde mínimos recientes/ });
+  await expect(dialog).toBeVisible();
+  for (const heading of ['Fuerza técnica', 'Puntuación de rebote', 'Requisitos pendientes', 'Sesión regular de referencia', 'Identidad']) await expect(dialog.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+  await expect(dialog).toContainText('Par Spot: NVDABUSDT');
+  await expect(dialog).toContainText('Subyacente: NVDA');
+  await expect(dialog).toContainText('Última vela 5m cerrada');
+  await expect(dialog).toContainText('Diferencial de compra y venta (spread)');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(f.errors).toEqual([]);
+});
+
+test('G02 watchlist distinguishes star from add, reports unavailable symbols, undoes removal and preserves both lists', async ({ page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('scanner_watch_symbols')) localStorage.setItem('scanner_watch_symbols', JSON.stringify(['NVDABUSDT', 'BTCUSDT'])); });
+  const f = await fixture(page);
+  await openModule(page, 'Mi seguimiento');
+  const sections = page.locator('section[aria-label="Mi seguimiento"]');
+  await expect(sections).toHaveCount(2);
+  const stocks = sections.filter({ has: page.getByRole('heading', { name: 'Mi seguimiento · bStocks' }) }).first();
+  const crypto = sections.filter({ has: page.getByRole('heading', { name: 'Mi seguimiento · criptomonedas' }) }).first();
+  await expect(stocks.getByTestId('watch-manager')).toContainText('marca un favorito en la tabla');
+  await expect(stocks.getByTestId('watch-manager')).toContainText('«Añadir a seguimiento»');
+  await expect(stocks.getByTestId('watch-manager')).toContainText('NVDABUSDT');
+  await expect(crypto.getByTestId('watch-manager')).toContainText('BTCUSDT');
+  await expect(crypto.getByTestId('watch-manager')).toContainText('sin par Spot disponible');
+  const input = stocks.getByLabel('Añadir moneda a seguimiento');
+  await input.fill('NVDA');
+  await expect(stocks.getByTestId('watch-already')).toHaveText('Ya en seguimiento');
+  await expect(stocks.getByRole('button', { name: 'Añadir a seguimiento', exact: true })).toBeDisabled();
+  await input.fill('TSLA');
+  await stocks.getByRole('button', { name: 'Añadir a seguimiento', exact: true }).click();
+  await expect(stocks.getByTestId('watch-manager')).toContainText('TSLABUSDT');
+  await expect(crypto.getByTestId('watch-manager')).toContainText('BTCUSDT');
+  await stocks.getByRole('button', { name: 'Quitar TSLABUSDT de seguimiento' }).click();
+  await expect(stocks.getByRole('button', { name: 'Quitar TSLABUSDT de seguimiento' })).toHaveCount(0);
+  await expect(crypto.getByTestId('watch-manager')).toContainText('BTCUSDT');
+  await stocks.getByRole('button', { name: 'Deshacer quitar TSLABUSDT' }).click();
+  await expect(stocks.getByRole('button', { name: 'Quitar TSLABUSDT de seguimiento' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('scanner_watch_symbols') ?? '[]').slice().sort())).toEqual(['BTCUSDT', 'NVDABUSDT', 'TSLABUSDT']);
+  await page.reload();
+  await openModule(page, 'Mi seguimiento');
+  await expect(sections).toHaveCount(2);
+  await expect(stocks.getByTestId('watch-manager')).toContainText('NVDABUSDT');
+  await expect(stocks.getByTestId('watch-manager')).toContainText('TSLABUSDT');
+  await expect(crypto.getByTestId('watch-manager')).toContainText('BTCUSDT');
+  expect(f.errors).toEqual([]);
+});
+
+test('G02 catalog failure keeps the complete bundled catalog and reports its origin', async ({ page }) => {
+  const f = await fixture(page, false, { failCatalog: true });
+  await page.getByRole('tab', { name: /bStocks/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Catálogo guardado' })).toBeVisible();
+  const summary = page.getByTestId('bstocks-catalog-summary');
+  await expect(summary).toContainText('Catálogo guardado');
+  await expect(summary).toContainText(/Origen: (copia incluida en la app|caché local verificada)/);
+  const table = page.getByRole('table', { name: 'Tabla de bStocks' });
+  await expect(table.locator('tbody > tr').first()).toBeVisible();
+  expect(await table.locator('tbody > tr').count()).toBeGreaterThan(10);
   expect(f.errors).toEqual([]);
 });

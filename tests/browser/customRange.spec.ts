@@ -93,7 +93,7 @@ test('B06: mínimo 80 con precio 100 da +25 % y al subir a 104 da +30 % sin otra
 
   // Agregar un símbolo conserva los ya resueltos y solo consulta el nuevo.
   await watch.getByLabel('Añadir moneda a seguimiento').fill('AAA');
-  await watch.getByRole('button', { name: 'Añadir', exact: true }).click();
+  await watch.getByRole('button', { name: 'Añadir a seguimiento', exact: true }).click();
   const watchRow = watch.locator('#bstock-AAAUSDT');
   await expect(watchRow).toBeVisible();
   await expect(watch.getByText(/Rango calculado: 4 correctos, 0 parciales, 0 fallidos/)).toBeVisible();

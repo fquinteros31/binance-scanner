@@ -1,6 +1,6 @@
 import { rollingLows, lowPeriods } from '../utils/rollingLows';
 import { analyzeStock, type StockRow } from './analysis';
-import { catalogUrl, type Catalog } from './catalog';
+import { catalogOriginLabel, catalogUrl, type Catalog } from './catalog';
 import { calendarSource } from './session';
 import { reboundReading, periods } from './rebound';
 const formatters = new Map<number, Intl.NumberFormat>();
@@ -15,7 +15,9 @@ export function stockReport(rows: StockRow[], catalog: Catalog, now: number, fee
   const analyses = rows.map(row => { const a = analyzeStock(row, now, feePct); return { row, a, b: reboundReading(row, a, now, feePct) }; });
   const out = [
     '# bStocks — datos actuales del mercado', '', `Exportado: ${iso(now)}. Precios en USDT por token.`,
-    `Catálogo: ${iso(catalog.fetchedAt)}; ${catalog.fallback ? 'copia guardada' : 'consulta en esta sesión'}; ${rows.length} activos.`,
+    `Catálogo: ${iso(catalog.fetchedAt)}; ${catalog.fallback ? 'copia guardada' : 'consulta en esta sesión'}; origen: ${catalogOriginLabel(catalog)}; ${rows.length} activos.`,
+    `Cobertura: ${rows.length} activos; ${rows.filter(r => r.trading === true).length} con Spot verificado; ${rows.filter(r => r.trading !== true).length} sin datos o no operables; ${rows.filter(r => r.asset.conflict).length} con conflicto de catálogo.`,
+    'Limitaciones: datos públicos del token en Binance; sin cotización externa del subyacente; calendario NYSE 2026-2028; sin ajuste por acciones corporativas ni suspensiones; exportar no ejecuta consultas.',
     'Captura de los últimos datos recibidos; exportar no ejecuta una consulta nueva. Cada fuente conserva su hora. No hay cotización externa del subyacente en este archivo.',
     '', '## Método de las mediciones',
     'Cambios = (precio / cierre de referencia − 1) × 100. Se usa el último cierre anterior o igual al inicio del período; resolución 5m hasta 12h y 1h en días. 24h procede del ticker móvil de Binance. Mínimos: ventana aproximada alineada a velas de 5m hasta 24h y 1h en días, incluida la vela en curso. Fecha del mínimo = apertura de su vela, no instante exacto del extremo.',
