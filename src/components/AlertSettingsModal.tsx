@@ -179,7 +179,7 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
                         <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
                       )}
                     </div>
-                    <p className="text-[10px] text-slate-400">{tone.desc}</p>
+                    <p className="text-xs text-slate-400">{tone.desc}</p>
                   </div>
                 ))}
               </div>
@@ -188,7 +188,7 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
             {/* Multi-Threshold Alert Rule Banner */}
             <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-start gap-2.5">
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div className="space-y-2 text-[11px] leading-relaxed">
+              <div className="space-y-2 text-xs leading-relaxed">
                 <span className="font-bold text-white block">
                   Tres motivos de alarma automática del escáner
                 </span>
@@ -219,7 +219,7 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
                 <Smartphone className="w-4 h-4 text-cyan-400" />
                 <h4 className="text-sm font-bold text-white">Notificaciones Push en Dispositivo Móvil</h4>
               </div>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+              <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
                 permissionStatus === 'granted'
                   ? 'bg-emerald-500/20 text-emerald-300'
                   : 'bg-amber-500/20 text-amber-300'

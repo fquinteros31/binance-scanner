@@ -8,7 +8,7 @@ export function DecisionBadge({ plan }: { plan: EntryPlan }) {
   const seconds = plan.closeInSeconds;
   return <div className={`rounded-lg border p-2 min-w-48 max-w-64 ${styles[plan.state]}`} data-testid="decision" data-state={plan.state}>
     <div className="font-semibold">{decisionScore(plan.state) !== undefined ? `${decisionScore(plan.state)}/100 · ` : ''}{decisionLabels[plan.state]}</div>
-    {plan.confirmed ? <p className="mt-1 text-[10px]">Ruptura en cierre validada; evaluar entrada</p> : <div className="text-[10px] text-slate-300 mt-1 space-y-1">{plan.missing.slice(0, 2).map(reason => <div key={reason}>{reason}</div>)}{plan.missing.length > 2 && <details><summary className="cursor-pointer">{plan.missing.length - 2} condiciones más</summary>{plan.missing.slice(2).map(reason => <p key={reason}>{reason}</p>)}</details>}</div>}
-    {seconds !== undefined && <p className="text-[10px] text-slate-500 mt-1">Próximo cierre 5 min: {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} · análisis posterior</p>}
+    {plan.confirmed ? <p className="mt-1 text-xs">Ruptura en cierre validada; evaluar entrada</p> : <div className="text-xs text-slate-300 mt-1 space-y-1">{plan.missing.slice(0, 2).map(reason => <div key={reason}>{reason}</div>)}{plan.missing.length > 2 && <details><summary className="cursor-pointer">{plan.missing.length - 2} condiciones más</summary>{plan.missing.slice(2).map(reason => <p key={reason}>{reason}</p>)}</details>}</div>}
+    {seconds !== undefined && <p className="text-xs text-slate-500 mt-1">Próximo cierre 5 min: {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} · análisis posterior</p>}
   </div>;
 }

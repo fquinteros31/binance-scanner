@@ -106,7 +106,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                   <span className="text-slate-400 font-normal text-sm">/{coin.quoteAsset}</span>
                   <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover/link:text-amber-400" />
                 </a>
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold">
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-mono font-bold">
                   BINANCE SPOT
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
@@ -141,42 +141,42 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
 
         {/* Multi-Timeframe Quick Bar in Modal */}
         <div className="px-6 py-2.5 bg-slate-950/60 border-b border-slate-800/80 flex items-center justify-between overflow-x-auto gap-4">
-          <span className="text-[11px] text-slate-400 font-medium shrink-0">
+          <span className="text-xs text-slate-400 font-medium shrink-0">
             Caídas por Temporalidad:
           </span>
           <div className="flex items-center gap-2.5 text-xs font-mono">
             <div className="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded-lg border border-slate-800">
-              <span className="text-slate-500 text-[10px]">1h:</span>
+              <span className="text-slate-500 text-xs">1h:</span>
               <span className={safeNum(coin.priceChange1h) < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
                 {formatTfVal(coin.priceChange1h)}
               </span>
             </div>
             <div className="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded-lg border border-slate-800">
-              <span className="text-slate-500 text-[10px]">2h:</span>
+              <span className="text-slate-500 text-xs">2h:</span>
               <span className={safeNum(coin.priceChange2h) < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
                 {formatTfVal(coin.priceChange2h)}
               </span>
             </div>
             <div className="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded-lg border border-slate-800">
-              <span className="text-slate-500 text-[10px]">4h:</span>
+              <span className="text-slate-500 text-xs">4h:</span>
               <span className={safeNum(coin.priceChange4h) < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
                 {formatTfVal(coin.priceChange4h)}
               </span>
             </div>
             <div className="flex items-center gap-1 bg-rose-950/40 px-2 py-1 rounded-lg border border-rose-500/30">
-              <span className="text-rose-300 text-[10px]">24h:</span>
+              <span className="text-rose-300 text-xs">24h:</span>
               <span className="text-rose-400 font-bold">
                 {safeNum(coin.priceChangePercent).toFixed(2)}%
               </span>
             </div>
             <div className="flex items-center gap-1 bg-amber-950/40 px-2 py-1 rounded-lg border border-amber-500/30">
-              <span className="text-amber-300 text-[10px]">7d:</span>
+              <span className="text-amber-300 text-xs">7d:</span>
               <span className={safeNum(coin.priceChange7d) < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
                 {formatTfVal(coin.priceChange7d)}
               </span>
             </div>
             <div className="flex items-center gap-1 bg-amber-950/40 px-2 py-1 rounded-lg border border-amber-500/30">
-              <span className="text-amber-300 text-[10px]">14d:</span>
+              <span className="text-amber-300 text-xs">14d:</span>
               <span className={safeNum(coin.priceChange14d) < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
                 {formatTfVal(coin.priceChange14d)}
               </span>
@@ -250,44 +250,44 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
               {/* Quick Summary Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 <div className="bg-slate-950/80 p-3 rounded-2xl border border-slate-800">
-                  <span className="text-[11px] text-slate-400 block">Variación 24h</span>
+                  <span className="text-xs text-slate-400 block">Variación 24h</span>
                   <span className="text-base font-bold font-mono text-rose-400">
                     {coin.priceChangePercent.toFixed(2)}%
                   </span>
                 </div>
                 <div className="bg-slate-950/80 p-3 rounded-2xl border border-slate-800">
-                  <span className="text-[11px] text-slate-400 block">Caída de Máx 24h</span>
+                  <span className="text-xs text-slate-400 block">Caída de Máx 24h</span>
                   <span className="text-base font-bold font-mono text-amber-400">
                     {coin.dropFromHighPercent.toFixed(2)}%
                   </span>
                 </div>
                 <div className="bg-slate-950/80 p-3 rounded-2xl border border-slate-800">
-                  <span className="text-[11px] text-slate-400 block">Mínimo 24h</span>
+                  <span className="text-xs text-slate-400 block">Mínimo 24h</span>
                   <span className="text-base font-bold font-mono text-slate-200">
                     ${formatPrice(coin.lowPrice24h)}
                   </span>
                 </div>
                 <div className="bg-slate-950/80 p-3 rounded-2xl border border-slate-800">
-                  <span className="text-[11px] text-slate-400 block">Rebote del Mínimo</span>
+                  <span className="text-xs text-slate-400 block">Rebote del Mínimo</span>
                   <span className="text-base font-bold font-mono text-emerald-400">
                     +{coin.reboundFromLowPercent.toFixed(2)}%
                   </span>
                 </div>
                 <div className="bg-slate-950/80 p-3 rounded-2xl border border-slate-800">
-                  <span className="text-[11px] text-slate-400 block">Fuerza técnica</span>
+                  <span className="text-xs text-slate-400 block">Fuerza técnica</span>
                   <span className={`text-base font-bold font-mono ${(displayedSignal.score ?? 50) >= 60 ? 'text-emerald-400' : (displayedSignal.score ?? 50) < 45 ? 'text-rose-400' : 'text-amber-400'}`}>
                     {Number.isFinite(displayedSignal.score) ? `${displayedSignal.score}/100` : '—'}
                   </span>
-                  <span className="text-[10px] text-slate-500 block font-mono">
+                  <span className="text-xs text-slate-500 block font-mono">
                     Compras: {Number.isFinite(coin.buyerRatio) ? `${coin.buyerRatio.toFixed(0)}%` : '—'}
                   </span>
                 </div>
                 <div className="bg-slate-950/80 p-3 rounded-2xl border border-slate-800">
-                  <span className="text-[11px] text-slate-400 block">Invalidación 5 min</span>
+                  <span className="text-xs text-slate-400 block">Invalidación 5 min</span>
                   <span className="text-base font-bold font-mono text-amber-300">
                     {coin.suggestedSlPercent !== undefined ? `${coin.suggestedSlPercent.toFixed(1)}%` : '—'}
                   </span>
-                  <span className="text-[10px] text-slate-500 block font-mono">
+                  <span className="text-xs text-slate-500 block font-mono">
                     ${formatPrice(coin.suggestedSlPrice ?? NaN)}
                   </span>
                 </div>
@@ -322,7 +322,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                         className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-sm text-white font-mono focus:border-amber-400 focus:outline-none"
                       />
                     </div>
-                    <span className="text-[10px] text-slate-500 font-mono block">
+                    <span className="text-xs text-slate-500 font-mono block">
                       Recibirás ≈ {coinsPurchased.toFixed(4)} {coin.baseAsset}
                     </span>
                   </div>
@@ -351,7 +351,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                         <button
                           key={tp}
                           onClick={() => setTargetGainPercent(tp)}
-                          className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+                          className={`text-xs px-1.5 py-0.5 rounded font-mono ${
                             targetGainPercent === tp ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-900 text-slate-400'
                           }`}
                         >
@@ -385,7 +385,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                         <button
                           key={sl}
                           onClick={() => setStopLossPercent(sl)}
-                          className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+                          className={`text-xs px-1.5 py-0.5 rounded font-mono ${
                             stopLossPercent === sl ? 'bg-rose-500 text-white font-bold' : 'bg-slate-900 text-slate-400'
                           }`}
                         >
@@ -397,7 +397,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                       <button
                         type="button"
                         onClick={() => setStopLossPercent(Math.abs(coin.suggestedSlPercent))}
-                        className="text-[11px] text-amber-400 hover:text-amber-300 font-mono font-semibold flex items-center gap-1 cursor-pointer pt-0.5"
+                        className="text-xs text-amber-400 hover:text-amber-300 font-mono font-semibold flex items-center gap-1 cursor-pointer pt-0.5"
                       >
                         <span>⚡ Usar SL Sugerido ({coin.suggestedSlPercent > 0 ? `-${coin.suggestedSlPercent}%` : `${coin.suggestedSlPercent}%`})</span>
                       </button>
@@ -409,7 +409,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800">
                   <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 flex items-center justify-between">
                     <div>
-                      <span className="text-[11px] text-emerald-400 font-semibold block">
+                      <span className="text-xs text-emerald-400 font-semibold block">
                         🎯 Ganancia Estimada (Take Profit):
                       </span>
                       <span className="text-xs text-slate-400 font-mono">
@@ -423,7 +423,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
 
                   <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/30 flex items-center justify-between">
                     <div>
-                      <span className="text-[11px] text-rose-400 font-semibold block">
+                      <span className="text-xs text-rose-400 font-semibold block">
                         🛡️ Riesgo Máximo (Stop Loss):
                       </span>
                       <span className="text-xs text-slate-400 font-mono">
@@ -445,30 +445,30 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                 </h5>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
                   <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-                    <span className="text-slate-500 block text-[10px]">Fib 23.6%</span>
+                    <span className="text-slate-500 block text-xs">Fib 23.6%</span>
                     <span className="text-white font-bold">${formatPrice(fib236)}</span>
-                    <span className="text-emerald-400 block text-[10px]">
+                    <span className="text-emerald-400 block text-xs">
                       +{(((fib236 - entryPrice) / entryPrice) * 100).toFixed(1)}%
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-                    <span className="text-slate-500 block text-[10px]">Fib 38.2% (Pivote)</span>
+                    <span className="text-slate-500 block text-xs">Fib 38.2% (Pivote)</span>
                     <span className="text-white font-bold">${formatPrice(fib382)}</span>
-                    <span className="text-emerald-400 block text-[10px]">
+                    <span className="text-emerald-400 block text-xs">
                       +{(((fib382 - entryPrice) / entryPrice) * 100).toFixed(1)}%
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-                    <span className="text-slate-500 block text-[10px]">Fib 50.0% (Equilibrio)</span>
+                    <span className="text-slate-500 block text-xs">Fib 50.0% (Equilibrio)</span>
                     <span className="text-white font-bold">${formatPrice(fib500)}</span>
-                    <span className="text-emerald-400 block text-[10px]">
+                    <span className="text-emerald-400 block text-xs">
                       +{(((fib500 - entryPrice) / entryPrice) * 100).toFixed(1)}%
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-                    <span className="text-slate-500 block text-[10px]">Fib 61.8% (Golden)</span>
+                    <span className="text-slate-500 block text-xs">Fib 61.8% (Golden)</span>
                     <span className="text-white font-bold">${formatPrice(fib618)}</span>
-                    <span className="text-emerald-400 block text-[10px]">
+                    <span className="text-emerald-400 block text-xs">
                       +{(((fib618 - entryPrice) / entryPrice) * 100).toFixed(1)}%
                     </span>
                   </div>
@@ -548,7 +548,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
                           />
 
                           {/* Hover Tooltip */}
-                          <div className="hidden group-hover:block absolute bottom-full mb-2 z-30 bg-slate-900 border border-slate-700 rounded-lg p-2 text-[10px] font-mono text-white whitespace-nowrap shadow-xl">
+                          <div className="hidden group-hover:block absolute bottom-full mb-2 z-30 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs font-mono text-white whitespace-nowrap shadow-xl">
                             <div>Apertura: ${formatPrice(k.open)}</div>
                             <div>Máximo: ${formatPrice(k.high)}</div>
                             <div>Mínimo: ${formatPrice(k.low)}</div>

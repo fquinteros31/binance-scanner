@@ -14,6 +14,7 @@ import {
   ArrowDown,
 } from 'lucide-react';
 import { FilterConfig, DropMetric } from '../types';
+import { Button } from './ui/Button';
 
 interface FilterControlsProps {
   filterConfig: FilterConfig;
@@ -127,7 +128,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
         {/* Timeframe & Drop Metric Multi-Selector: 30m, 1h, 2h, 4h, 12h, 24h, 7d, Peak */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 w-full lg:w-auto">
           <div className="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-            <span className="text-[10px] text-slate-400 font-semibold px-2 " title="Selecciona una o varias temporalidades a la vez">
+            <span className="text-xs text-slate-400 font-semibold px-2 " title="Selecciona una o varias temporalidades a la vez">
               Filtrar por (cualquiera):
             </span>
 
@@ -142,7 +143,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 5 minutos. Detectará caídas en 5m."
             >
-              {activeMetrics.includes('5mChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('5mChange') && <span className="text-xs">✓</span>}
               5m
             </button>
 
@@ -157,7 +158,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 15 minutos. Detectará caídas en 15m."
             >
-              {activeMetrics.includes('15mChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('15mChange') && <span className="text-xs">✓</span>}
               15m
             </button>
 
@@ -172,7 +173,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 30 minutos. Detectará caídas en 30m."
             >
-              {activeMetrics.includes('30mChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('30mChange') && <span className="text-xs">✓</span>}
               30m
             </button>
 
@@ -187,7 +188,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 1 hora. Detectará caídas en 1h."
             >
-              {activeMetrics.includes('1hChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('1hChange') && <span className="text-xs">✓</span>}
               1h
             </button>
 
@@ -202,7 +203,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 2 horas. Detectará caídas en 2h."
             >
-              {activeMetrics.includes('2hChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('2hChange') && <span className="text-xs">✓</span>}
               2h
             </button>
 
@@ -217,7 +218,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 4 horas. Detectará caídas en 4h."
             >
-              {activeMetrics.includes('4hChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('4hChange') && <span className="text-xs">✓</span>}
               4h
             </button>
 
@@ -232,7 +233,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 8 horas. Detectará caídas en 8h."
             >
-              {activeMetrics.includes('8hChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('8hChange') && <span className="text-xs">✓</span>}
               8h
             </button>
 
@@ -247,7 +248,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 12 horas. Detectará caídas en 12h."
             >
-              {activeMetrics.includes('12hChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('12hChange') && <span className="text-xs">✓</span>}
               12h
             </button>
 
@@ -262,7 +263,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 24 horas. Detectará caídas en 24h."
             >
-              {activeMetrics.includes('24hChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('24hChange') && <span className="text-xs">✓</span>}
               24h
             </button>
 
@@ -277,7 +278,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 4 días (caída acumulada)."
             >
-              {activeMetrics.includes('4dChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('4dChange') && <span className="text-xs">✓</span>}
               4d
             </button>
 
@@ -292,7 +293,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 7 días (caída acumulada)."
             >
-              {activeMetrics.includes('7dChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('7dChange') && <span className="text-xs">✓</span>}
               7d
             </button>
 
@@ -307,7 +308,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar 14 días (caída acumulada)."
             >
-              {activeMetrics.includes('14dChange') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('14dChange') && <span className="text-xs">✓</span>}
               14d
             </button>
 
@@ -322,7 +323,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
               }`}
               title="Click para activar/desactivar caída desde el máximo de 24h."
             >
-              {activeMetrics.includes('dropFromHigh') && <span className="text-[10px]">✓</span>}
+              {activeMetrics.includes('dropFromHigh') && <span className="text-xs">✓</span>}
               De Máx
             </button>
           </div>
@@ -332,7 +333,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
             <button
               id="btn-quick-fast"
               onClick={handleSelectFast}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
+              className={`px-2 py-1 rounded-lg text-xs font-semibold transition cursor-pointer border ${
                 activeMetrics.length === 3 &&
                 activeMetrics.includes('15mChange') &&
                 activeMetrics.includes('30mChange') &&
@@ -348,7 +349,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
             <button
               id="btn-quick-all"
               onClick={handleSelectAll}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
+              className={`px-2 py-1 rounded-lg text-xs font-semibold transition cursor-pointer border ${
                 activeMetrics.length >= 8
                   ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                   : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
@@ -361,7 +362,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
             <button
               id="btn-quick-24h"
               onClick={handleSelectOnly24h}
-              className="px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer bg-slate-950/60 border border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+              className="px-2 py-1 rounded-lg text-xs font-semibold transition cursor-pointer bg-slate-950/60 border border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
               title="Dejar únicamente 24h seleccionada"
             >
               Solo 24h
@@ -371,38 +372,42 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
 
         {/* View Switcher & Refresh Button */}
         <div className="flex items-center gap-2 self-end lg:self-center shrink-0">
-          <button
+          <Button
             id="btn-refresh-manual"
+            variant="primary"
             onClick={onRefreshManual}
             disabled={isRefreshing || refreshDisabled}
-            className="p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white transition cursor-pointer active:scale-95 flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+            loading={isRefreshing}
             title={refreshDisabled ? 'Disponible cuando termine la pausa de Binance' : 'Actualizar datos de Binance Spot manualmente'}
+            aria-label="Actualizar datos de Binance Spot"
           >
-            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
-            <span className="text-[11px] font-mono text-amber-400 hidden sm:inline">Spot Live</span>
-          </button>
+            <RefreshCw className="w-4 h-4" />
+            <span className="font-mono hidden sm:inline">Actualizar</span>
+          </Button>
 
           <div className="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-0.5">
-            <button
+            <Button
               id="btn-view-table"
+              variant={viewMode === 'table' ? 'secondary' : 'ghost'}
+              size="icon"
               onClick={() => setViewMode('table')}
-              className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
-                viewMode === 'table' ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
-              }`}
+              aria-pressed={viewMode === 'table'}
+              aria-label="Vista de Tabla Detallada"
               title="Vista de Tabla Detallada"
             >
               <TableIcon className="w-4 h-4" />
-            </button>
-            <button
+            </Button>
+            <Button
               id="btn-view-cards"
+              variant={viewMode === 'cards' ? 'secondary' : 'ghost'}
+              size="icon"
               onClick={() => setViewMode('cards')}
-              className={`p-1.5 rounded-lg text-xs transition cursor-pointer ${
-                viewMode === 'cards' ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
-              }`}
+              aria-pressed={viewMode === 'cards'}
+              aria-label="Vista de Tarjetas de Oportunidad"
               title="Vista de Tarjetas de Oportunidad"
             >
               <LayoutGrid className="w-4 h-4" />
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -419,7 +424,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
                 {filterConfig.minDropPercent}%
               </span>
             </span>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-xs text-slate-400">
               (Cualquiera de:{' '}
               <span className="text-rose-300 font-mono font-bold">
                 {activeMetrics
@@ -448,7 +453,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
                 <button
                   key={preset}
                   onClick={() => handleThresholdChange(preset)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold transition cursor-pointer ${
+                  className={`px-1.5 py-0.5 rounded text-xs font-mono font-semibold transition cursor-pointer ${
                     filterConfig.minDropPercent === preset
                       ? 'bg-rose-500 text-white shadow-sm'
                       : 'bg-slate-950 border border-slate-800 text-slate-400 hover:text-slate-200'
@@ -465,7 +470,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
         <div className="md:col-span-6 flex flex-wrap items-center justify-between md:justify-end gap-2.5">
           {/* Sort By Dropdown */}
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-slate-400 font-medium">Ordenar:</span>
+            <span className="text-xs text-slate-400 font-medium">Ordenar:</span>
             <select
               id="select-sort-by"
               value={filterConfig.sortBy}
@@ -517,12 +522,12 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
                 {filterConfig.sortOrder === 'asc' ? (
                   <>
                     <ArrowUp className="w-3 h-3 stroke-[2.5]" />
-                    <span className="text-[10px]">Menor a Mayor</span>
+                    <span className="text-xs">Menor a Mayor</span>
                   </>
                 ) : (
                   <>
                     <ArrowDown className="w-3 h-3 stroke-[2.5]" />
-                    <span className="text-[10px]">Mayor a Menor</span>
+                    <span className="text-xs">Mayor a Menor</span>
                   </>
                 )}
               </button>
@@ -531,7 +536,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
 
           {/* Market filter */}
           <div className="flex items-center gap-1">
-            <span className="text-[11px] text-slate-400 font-medium mr-1">Mercado:</span>
+            <span className="text-xs text-slate-400 font-medium mr-1">Mercado:</span>
             <select
               id="select-market"
               value={filterConfig.market}
@@ -548,13 +553,13 @@ export const FilterControls: React.FC<FilterControlsProps> = ({
             className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-2.5 py-1"
             title="Monitoreo exclusivo y optimizado para pares USDT Spot de Binance"
           >
-            <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">Par:</span>
+            <span className="text-xs text-emerald-400 font-bold uppercase tracking-wider">Par:</span>
             <span className="text-xs font-mono font-bold text-emerald-300">USDT Spot</span>
           </div>
 
           {/* Min Volume Dropdown */}
           <div className="flex items-center gap-1">
-            <span className="text-[11px] text-slate-400 font-medium">Vol:</span>
+            <span className="text-xs text-slate-400 font-medium">Vol:</span>
             <select
               id="select-min-volume"
               value={filterConfig.minVolumeUSDT}

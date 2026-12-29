@@ -7,7 +7,7 @@ export function PriceTargetCell({ symbol, target, current, onEdit }: { symbol: s
   const distance = targetDistance(target?.price, current);
   return <button type="button" aria-label={`Precio objetivo ${symbol}`} onClick={() => onEdit(symbol)} className="text-left min-w-24 hover:text-amber-200" title="Editar precio objetivo. Distancia = (objetivo / precio actual − 1) × 100. Positivo: objetivo arriba; negativo: objetivo abajo.">
     <span className="block font-mono text-amber-200">{target ? String(target.price) : 'NA'}</span>
-    {target && <><span className={`block font-mono text-[11px] ${distance === undefined ? 'text-slate-500' : distance >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{formatPercent(distance)}</span><small className="block text-slate-500">{target.triggeredAt ? 'Alerta disparada' : 'Alerta activa'}</small></>}
+    {target && <><span className={`block font-mono text-xs ${distance === undefined ? 'text-slate-500' : distance >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{formatPercent(distance)}</span><small className="block text-slate-500">{target.triggeredAt ? 'Alerta disparada' : 'Alerta activa'}</small></>}
   </button>;
 }
 export function PriceTargetModal({ symbol, target, current, onSave, onRemove, onClose }: { symbol: string; target?: PriceTarget; current?: number; onSave: (price: number) => void; onRemove: () => void; onClose: () => void }) {

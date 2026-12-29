@@ -57,7 +57,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
           <span className="text-xs font-semibold text-rose-400 flex items-center gap-1.5">
             <TrendingDown className="w-4 h-4" /> Caídas 24h
           </span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono">
+          <span className="text-xs px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono">
             {dipsOver30 > 0 ? '&ge; 30%' : '&ge; 10%'}
           </span>
         </div>
@@ -67,7 +67,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
           </span>
           <span className="text-xs text-slate-400">criptomonedas</span>
         </div>
-        <p className="text-[11px] text-slate-500 mt-1 truncate">
+        <p className="text-xs text-slate-500 mt-1 truncate">
           {dipsOver30 > 0 ? 'Caídas >30% en Binance' : dipsOver15 > 0 ? 'Caídas >15% en Binance' : 'Caídas activas >5%'}
         </p>
       </div>
@@ -94,7 +94,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
           <span className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
             <Flame className="w-4 h-4" /> Desplome de Máximo
           </span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">
+          <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">
             Flash Crash
           </span>
         </div>
@@ -104,7 +104,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
           </span>
           <span className="text-xs text-slate-400">{peakDrops30 > 0 ? 'con caída >30%' : 'con caída >15%'}</span>
         </div>
-        <p className="text-[11px] text-slate-500 mt-1 truncate">
+        <p className="text-xs text-slate-500 mt-1 truncate">
           Medido desde el máximo 24h
         </p>
       </div>
@@ -129,7 +129,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
           <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
             <ArrowUpRight className="w-4 h-4" /> Rebotes Activos
           </span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono">
+          <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono">
             &gt;+3% suelo
           </span>
         </div>
@@ -139,7 +139,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
           </span>
           <span className="text-xs text-slate-400">rebotando</span>
         </div>
-        <p className="text-[11px] text-slate-500 mt-1 truncate">
+        <p className="text-xs text-slate-500 mt-1 truncate">
           {topRebounder ? `Líder: ${topRebounder.symbol} (+${safeNum(topRebounder.reboundFromLowPercent).toFixed(1)}%)` : 'Detectando rebotes...'}
         </p>
       </div>
@@ -150,7 +150,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
           <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
             <Activity className="w-4 h-4 text-cyan-400" /> Monedas en Tabla
           </span>
-          <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+          <span className={`text-xs px-1.5 py-0.5 rounded font-mono ${
             matchingCoins.length > 0 ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-400'
           }`}>
             {matchingCoins.length} visibles
@@ -162,7 +162,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
           </span>
           <span className="text-xs text-slate-400">cumplen filtro</span>
         </div>
-        <p className="text-[11px] text-slate-500 mt-1 truncate">
+        <p className="text-xs text-slate-500 mt-1 truncate">
           Promedio mercado: {safeNum(marketStats.mean).toFixed(2)}% (&plusmn;{safeNum(marketStats.stdDev).toFixed(1)}%)
         </p>
       </div>

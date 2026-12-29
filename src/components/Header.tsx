@@ -126,7 +126,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex md:hidden items-center gap-1.5">
             <button
               onClick={() => setActiveModule?.('dips')}
-              className={`px-2 py-1 rounded-lg text-[11px] font-bold font-mono border transition ${
+              className={`px-2 py-1 rounded-lg text-xs font-bold font-mono border transition ${
                 activeModule === 'dips'
                   ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
                   : 'bg-slate-900 text-slate-500 border-slate-800'
@@ -136,7 +136,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
             <button
               onClick={() => setActiveModule?.('pumps')}
-              className={`px-2 py-1 rounded-lg text-[11px] font-bold font-mono border transition ${
+              className={`px-2 py-1 rounded-lg text-xs font-bold font-mono border transition ${
                 activeModule === 'pumps'
                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                   : 'bg-slate-900 text-slate-500 border-slate-800'
@@ -162,11 +162,11 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <div className="flex flex-col text-left">
                 <div className="flex items-center gap-1">
-                  <span className="text-[9px] text-slate-400 uppercase tracking-wider font-semibold">Módulo Caídas</span>
+                  <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Módulo Caídas</span>
                   {activeModule === 'dips' ? (
-                    <span className="text-[8px] px-1 rounded bg-rose-500/30 text-rose-300 font-bold">ACTIVO</span>
+                    <span className="text-xs px-1 rounded bg-rose-500/30 text-rose-300 font-bold">ACTIVO</span>
                   ) : (
-                    <span className="text-[8px] px-1 rounded bg-slate-800 text-slate-500 font-medium">PAUSA</span>
+                    <span className="text-xs px-1 rounded bg-slate-800 text-slate-500 font-medium">PAUSA</span>
                   )}
                 </div>
                 <span className={`text-xs font-bold font-mono ${matchingDipsCount > 0 ? 'text-rose-400' : 'text-slate-500'}`}>
@@ -187,11 +187,11 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <div className="flex flex-col text-left">
                 <div className="flex items-center gap-1">
-                  <span className="text-[9px] text-slate-400 uppercase tracking-wider font-semibold">Módulo Subidas</span>
+                  <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Módulo Subidas</span>
                   {activeModule === 'pumps' ? (
-                    <span className="text-[8px] px-1 rounded bg-emerald-500/30 text-emerald-300 font-bold">ACTIVO</span>
+                    <span className="text-xs px-1 rounded bg-emerald-500/30 text-emerald-300 font-bold">ACTIVO</span>
                   ) : (
-                    <span className="text-[8px] px-1 rounded bg-slate-800 text-slate-500 font-medium">PAUSA</span>
+                    <span className="text-xs px-1 rounded bg-slate-800 text-slate-500 font-medium">PAUSA</span>
                   )}
                 </div>
                 <span className={`text-xs font-bold font-mono ${matchingPumpsCount > 0 ? 'text-emerald-400' : 'text-slate-500'}`}>
@@ -275,7 +275,7 @@ export const Header: React.FC<HeaderProps> = ({
             <History className="w-3.5 h-3.5 text-slate-400" />
             <span className="hidden sm:inline">Historial</span>
             {alertsHistory.length > 0 && (
-              <span className="w-5 h-5 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">
+              <span className="w-5 h-5 rounded-full bg-rose-500 text-xs font-bold text-white flex items-center justify-center">
                 {alertsHistory.length > 99 ? '99+' : alertsHistory.length}
               </span>
             )}

@@ -1,1 +1,80 @@
 @import "tailwindcss";
+
+@theme {
+  --color-canvas: #020617;
+  --color-surface: #0f172a;
+  --color-elevated: #1e293b;
+  --color-ink: #f1f5f9;
+  --color-muted: #cbd5e1;
+  --color-accent: #fbbf24;
+  --color-up: #6ee7b7;
+  --color-down: #fda4af;
+  --color-pending: #fcd34d;
+  --color-focus: #67e8f9;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --text-view: 1.25rem;
+  --text-view--line-height: 1.75rem;
+  --text-section: 1rem;
+  --text-section--line-height: 1.5rem;
+  --text-control: 0.875rem;
+  --text-control--line-height: 1.25rem;
+  --text-table: 0.8125rem;
+  --text-table--line-height: 1.125rem;
+  --text-help: 0.75rem;
+  --text-help--line-height: 1rem;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+  body {
+    min-width: 0;
+    background:
+      radial-gradient(1100px 520px at 85% -10%, rgba(251, 191, 36, 0.07), transparent 65%),
+      var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+  code, kbd, samp, pre, .font-mono, table {
+    font-variant-numeric: tabular-nums;
+  }
+  small {
+    font-size: inherit;
+    line-height: inherit;
+  }
+  :focus,
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  [data-testid="price"] {
+    text-align: right;
+    white-space: nowrap;
+  }
+  button, a, input, select, textarea {
+    touch-action: manipulation;
+  }
+  @media (pointer: coarse) {
+    button[data-variant] {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

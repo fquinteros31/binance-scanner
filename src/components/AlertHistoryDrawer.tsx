@@ -43,7 +43,7 @@ export const AlertHistoryDrawer: React.FC<AlertHistoryDrawerProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-white">Historial de Alarmas</h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-400">
                 {alerts.length} alertas guardadas
               </p>
             </div>
@@ -74,7 +74,7 @@ export const AlertHistoryDrawer: React.FC<AlertHistoryDrawerProps> = ({
             <div className="text-center py-16 text-slate-500 space-y-2">
               <History className="w-10 h-10 mx-auto text-slate-600 mb-2" />
               <p className="text-xs">No hay alertas registradas todavía.</p>
-              <p className="text-[11px] text-slate-600">
+              <p className="text-xs text-slate-600">
                 Aquí aparecerán las entradas confirmadas, el movimiento rápido y las subidas o caídas inusuales.
               </p>
             </div>
@@ -107,15 +107,15 @@ export const AlertHistoryDrawer: React.FC<AlertHistoryDrawerProps> = ({
                         className="font-bold text-white font-mono text-sm hover:text-amber-400 underline decoration-amber-500/40 hover:decoration-amber-400 flex items-center gap-1 group/link"
                         title="Abrir en Binance Spot"
                       >
-                        <span>{alert.baseAsset} <span className="text-[10px] text-slate-400">{alert.module === 'watch' ? 'Mi seguimiento' : alert.module === 'bstocks' ? 'bStocks' : alert.module === 'opportunities' ? 'Oportunidades' : alert.module === 'bottoms' ? 'Mínimos' : alert.module === 'pumps' ? 'Subidas' : 'Caídas'}</span></span>
-                        <span className="text-[10px] text-slate-400 font-mono">/{alert.quoteAsset}</span>
+                        <span>{alert.baseAsset} <span className="text-xs text-slate-400">{alert.module === 'watch' ? 'Mi seguimiento' : alert.module === 'bstocks' ? 'bStocks' : alert.module === 'opportunities' ? 'Oportunidades' : alert.module === 'bottoms' ? 'Mínimos' : alert.module === 'pumps' ? 'Subidas' : 'Caídas'}</span></span>
+                        <span className="text-xs text-slate-400 font-mono">/{alert.quoteAsset}</span>
                         <ExternalLink className="w-3 h-3 text-slate-500 group-hover/link:text-amber-400" />
                       </a>
-                      <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold border ${alert.kind === 'confirmation' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : alert.kind === 'unusual' ? 'bg-violet-500/20 text-violet-300 border-violet-500/30' : alert.kind === 'movement' ? 'bg-sky-500/20 text-sky-300 border-sky-500/30' : 'bg-rose-500/20 text-rose-300 border-rose-500/30'}`}>
+                      <span className={`px-1.5 py-0.5 rounded font-mono text-xs font-bold border ${alert.kind === 'confirmation' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : alert.kind === 'unusual' ? 'bg-violet-500/20 text-violet-300 border-violet-500/30' : alert.kind === 'movement' ? 'bg-sky-500/20 text-sky-300 border-sky-500/30' : 'bg-rose-500/20 text-rose-300 border-rose-500/30'}`}>
                         {alert.kind === 'confirmation' ? 'Entrada confirmada' : alert.kind === 'unusual' ? 'Movimiento inusual' : alert.kind === 'movement' ? `Movimiento observado · últimos 60 s: ${alert.movementRange?.toFixed(2)}%` : `Filtro: ${alert.dropPercent.toFixed(1)}%`}
                       </span>
                       {alert.surpassedThreshold !== undefined && (
-                        <span className={`px-1.5 py-0.5 rounded font-mono text-[9px] font-bold border ${
+                        <span className={`px-1.5 py-0.5 rounded font-mono text-xs font-bold border ${
                           alert.isEscalatedTier
                             ? 'bg-amber-500/25 text-amber-300 border-amber-500/40'
                             : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
@@ -125,29 +125,29 @@ export const AlertHistoryDrawer: React.FC<AlertHistoryDrawerProps> = ({
                       )}
                     </div>
 
-                    <span className="text-[10px] text-slate-500 flex items-center gap-1 font-mono">
+                    <span className="text-xs text-slate-500 flex items-center gap-1 font-mono">
                       <Clock className="w-3 h-3" />
                       {new Date(alert.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                     </span>
                   </div>
 
-                  {alert.unusualWindows?.length ? <div className="text-xs text-violet-300">{alert.unusualWindows.map(w => <div key={w.period}>{w.direction === 'up' ? '↑ Subida' : '↓ Caída'} {w.period}: {w.change >= 0 ? '+' : ''}{w.change.toFixed(2)}% · umbral {w.threshold.toFixed(2)}%{w.context && <span className="block text-amber-200 text-[10px]">{w.context.label}</span>}</div>)}</div> : null}
+                  {alert.unusualWindows?.length ? <div className="text-xs text-violet-300">{alert.unusualWindows.map(w => <div key={w.period}>{w.direction === 'up' ? '↑ Subida' : '↓ Caída'} {w.period}: {w.change >= 0 ? '+' : ''}{w.change.toFixed(2)}% · umbral {w.threshold.toFixed(2)}%{w.context && <span className="block text-amber-200 text-xs">{w.context.label}</span>}</div>)}</div> : null}
                   {/* Mid: Trigger price vs Current price & Performance since alert */}
                   <div className="grid grid-cols-3 gap-2 text-xs font-mono bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/60">
                     <div>
-                      <span className="text-slate-500 text-[10px] block">Precio Alerta</span>
+                      <span className="text-slate-500 text-xs block">Precio Alerta</span>
                       <span className="text-slate-300 font-semibold">
                         ${formatPrice(alert.priceAtTrigger)}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 text-[10px] block">Precio Actual</span>
+                      <span className="text-slate-500 text-xs block">Precio Actual</span>
                       <span className="text-white font-bold">
                         ${formatPrice(currentPrice)}
                       </span>
                     </div>
                     <div className="text-right">
-                      <span className="text-slate-500 text-[10px] block">Desde Alerta</span>
+                      <span className="text-slate-500 text-xs block">Desde Alerta</span>
                       <span className={`font-bold flex items-center justify-end gap-0.5 ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
                         {isProfit ? <ArrowUpRight className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
                         {performanceSinceAlert > 0 ? `+${performanceSinceAlert.toFixed(2)}%` : `${performanceSinceAlert.toFixed(2)}%`}
@@ -163,7 +163,7 @@ export const AlertHistoryDrawer: React.FC<AlertHistoryDrawerProps> = ({
                           onSelectCoin(liveCoin);
                           onClose();
                         }}
-                        className="text-amber-400 hover:text-amber-300 font-medium text-[11px] cursor-pointer"
+                        className="text-amber-400 hover:text-amber-300 font-medium text-xs cursor-pointer"
                       >
                         Ver Calculadora &rarr;
                       </button>
@@ -172,7 +172,7 @@ export const AlertHistoryDrawer: React.FC<AlertHistoryDrawerProps> = ({
                       href={getBinanceTradeUrl(alert.baseAsset, alert.quoteAsset)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-slate-400 hover:text-white flex items-center gap-1 text-[11px]"
+                      className="text-slate-400 hover:text-white flex items-center gap-1 text-xs"
                       title="Abrir en Binance Spot"
                     >
                       <span>Abrir en Binance Spot</span>
