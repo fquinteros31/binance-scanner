@@ -182,3 +182,14 @@ test('opportunity reasons combine confirmed, unusual and strong technical eviden
   assert.ok(reasons.some(r => r.startsWith('Fuerza alta')));
   assert.ok(reasons.some(r => r.includes('confirmada')));
 });
+
+test('E06: negative, zero and missing numeric values sort correctly in both directions', () => {
+  const rows: ProcessedCoin[] = [
+    { ...coin('NEG'), priceChangePercent: -8.5 },
+    { ...coin('ZERO'), priceChangePercent: 0 },
+    { ...coin('POS'), priceChangePercent: 3.25 },
+    { ...coin('MISSING') },
+  ];
+  assert.deepEqual(names(sortTableRows(rows, 'priceChangePercent', 'asc', 'mixed', new Map(), [], now)), ['NEG', 'ZERO', 'POS', 'MISSING']);
+  assert.deepEqual(names(sortTableRows(rows, 'priceChangePercent', 'desc', 'mixed', new Map(), [], now)), ['POS', 'ZERO', 'NEG', 'MISSING']);
+});

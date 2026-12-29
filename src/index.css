@@ -60,6 +60,36 @@
     text-align: right;
     white-space: nowrap;
   }
+  tr[data-alert-active="true"] {
+    background-color: rgba(15, 23, 42, 0.55);
+  }
+  tr[data-alert-active="true"] > td:first-child {
+    box-shadow: inset 3px 0 0 0 #67e8f9;
+  }
+  tr[data-alert-kind="confirmation"] {
+    background-color: rgba(52, 211, 153, 0.06);
+  }
+  tr[data-alert-kind="confirmation"] > td:first-child {
+    box-shadow: inset 3px 0 0 0 #34d399;
+  }
+  tr[data-alert-kind="unusual"] {
+    background-color: rgba(167, 139, 250, 0.06);
+  }
+  tr[data-alert-kind="unusual"] > td:first-child {
+    box-shadow: inset 3px 0 0 0 #a78bfa;
+  }
+  tr[data-alert-kind="movement"] {
+    background-color: rgba(56, 189, 248, 0.06);
+  }
+  tr[data-alert-kind="movement"] > td:first-child {
+    box-shadow: inset 3px 0 0 0 #38bdf8;
+  }
+  tr[data-alert-kind="risk"] {
+    background-color: rgba(251, 113, 133, 0.06);
+  }
+  tr[data-alert-kind="risk"] > td:first-child {
+    box-shadow: inset 3px 0 0 0 #fb7185;
+  }
   button, a, input, select, textarea {
     touch-action: manipulation;
   }
