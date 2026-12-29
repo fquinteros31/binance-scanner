@@ -32,6 +32,7 @@ import { appendLow } from '../utils/recentLow';
 import { stopAlertSounds } from '../utils/audio';
 import { TableViewport } from '../components/ui/TableViewport';
 import { downloadVisibleTable } from '../utils/tableMarkdown';
+import { Dialog } from '../components/ui/Dialog';
 import type { PriceSample } from '../utils/pace';
 const value = (n?: number, digits = 2) => n === undefined || !Number.isFinite(n) ? 'Pendiente' : number(n, digits);
 const percent = (n?: number) => n === undefined || !Number.isFinite(n) ? 'Pendiente' : `${n > 0 ? '+' : ''}${number(n, 2)}%`;
@@ -155,6 +156,7 @@ export function BStocksModule({ active, coins, now, pins, togglePin, onRisk, wat
   const updatedAt = Math.max(0, ...rows.flatMap(r => [r.row.quote?.at ?? 0, r.row.bars?.fetchedAt ?? 0, r.row.book?.at ?? 0]));
   const button = 'rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs hover:border-amber-300/60';
   const heads = [['number','Nº'],['pin','★'],['symbol',watching?'Moneda':'bStock'], ...(watching?[['position','Mi compra']]:[]),['rebound','Mejor rebote'],['recovery','Recuperación 0–100'],['sessionMove','Ranking movimiento sesión EE.UU.'],['state','Estado'],['signalAge','Señal 0–100 / antigüedad'],['lastDrop','Última caída inusual'],['customRange','Mínimo del rango elegido'],['execution','Ejecución'],['unusual',`Inusuales ${unusualCaps.label}`],['price','Precio'],['strength','Fuerza técnica'],['pace','Ritmo'], ...shown.map(p=>[p,p.includes('24h')?p:`${p} ≈`]), ...lowColumns.map(p=>[`low:${p}`,`Dist. mínimo ${p}`]),['entry','Plan de rebote'],['rr','B/R neto'],['trend','Tendencia 1h'],['spread','Spread'],['rvol','Vol. relativo']];
+  const selectedDetail = selected ? displayed.find(item => item.row.asset.symbol === selected) : undefined;
   return <section aria-label={watching?'Mi seguimiento':'Módulo bStocks'} className="min-w-0 space-y-4">
     {watching && <p className="text-xs text-slate-400">Inusuales ({unusualCaps.label}): {unusualCaps.description} Solo cruces nuevos; visibles durante 5 minutos. Alarma tras 10 segundos de persistencia y una nueva cotización, si el sonido está habilitado.</p>}
     {watching && <div className="flex flex-wrap gap-2 text-xs"><input aria-label="Añadir moneda a seguimiento" className="bg-slate-900 p-2 border border-slate-700 rounded" placeholder="BTC o BTC_USDT" value={draft} onChange={e=>setDraft(e.target.value)} /><button onClick={()=>{let symbol=draft.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!symbol.endsWith('USDT'))symbol+='USDT';if(!coins.some(c=>c.symbol===symbol)){setWatchError('Par Spot USDT no disponible en el catálogo cargado');return;}onWatchChange?.([...new Set([...watchSymbols!,symbol])]);setDraft('');setWatchError('');}}>Añadir</button>{watchSymbols!.map(s=><button key={s} onClick={()=>onWatchChange?.(watchSymbols!.filter(v=>v!==s))}>{s} ×</button>)}{watchError&&<span role="alert">{watchError}</span>}<label>Inusuales desde ± <select aria-label="Umbral inusuales seguimiento" className="bg-slate-900 p-2" value={minDrop} onChange={e=>setMinDrop(+e.target.value)}>{[1.5,2,3,5,8,10,15,20].map(n=><option key={n} value={n}>{n}%</option>)}</select></label></div>}
@@ -205,15 +207,25 @@ export function BStocksModule({ active, coins, now, pins, togglePin, onRisk, wat
           <td className="p-2">{value(a.spread,3)}{a.spread !== undefined ? '%' : ''}{r.book && !a.freshBook && <small className="block text-amber-300">Último libro</small>}</td>
           <td className="p-2">{value(a.sessions.rvol)}{a.sessions.rvol !== undefined ? '×' : ''}<small className="block text-slate-500">{a.sessions.volumeSessions} {watching ? 'velas de 15m' : 'sesiones'}</small></td>
         </tr>
-        {selected === r.asset.symbol && <tr><td colSpan={heads.length} className="p-4 bg-slate-900"><div className="flex flex-wrap justify-between gap-3"><strong>{r.asset.asset} · recuperación desde mínimos recientes</strong><a className="text-cyan-300" href={`https://www.binance.com/en/trade/${r.asset.asset}_USDT?type=spot`} target="_blank" rel="noreferrer">Abrir gráfico en Binance ↗</a></div>
-          <div className="text-cyan-300"><Sparkline values={b.fast.slice(-64).map(k => k.close)} /></div>
-          <p className="text-slate-400">Últimos 64 cierres de 5 min. {b.reasons.join(' · ') || (b.provisional ? 'Recuperación temprana observada, todavía sin confirmación de cierre. Mayor posibilidad de giro fallido.' : 'Rebote con cierre de 5 minutos y avance observado; no garantiza continuidad.')}</p>
-          <p className="mt-2">Mínimo del tramo ({b.lowPeriod ?? 'pendiente'}): {value(b.low,6)} · Recuperado de la caída: {b.recoveredShare === undefined ? 'Pendiente' : percent(b.recoveredShare * 100)} · ATR 5m: {value(b.atr,6)} · Compras agresoras 5m: {percent(b.buyers)} · VWAP sesión {a.sessions.date ?? 'pendiente'}: {value(a.sessions.vwap,6)} · Gap del token: {percent(a.sessions.gap)}</p>
-          <details className="mt-2 text-slate-400"><summary>Caídas comparadas por ventana</summary>{b.windows.map(w => <p key={w.period}>{w.period}: caída {percent(-w.fall)} · desde mínimo {percent(w.distance)} · vela {new Date(w.lowAt).toLocaleString('es-CL')}</p>)}<p>Se elige la mayor caída ponderada por cercanía al mínimo: caída / (1 + 3 × distancia). Empates: ventana más corta. Cada máximo precede al mínimo; no se supone el orden de los extremos dentro de una misma vela.</p></details>
-          <p className="mt-2 text-slate-400">El objetivo es recuperar un tercio del descenso observado; es una referencia, no una previsión. La invalidación pertenece a esta lectura: si abres una posición, no la desplaces hacia abajo para seguir una nueva caída. El spread y el deslizamiento pueden impedir salir al precio esperado.</p>
-        </td></tr>}
+
       </React.Fragment>)}</tbody>
     </table></TableViewport>
+    <Dialog
+      open={!!selectedDetail}
+      onClose={() => setSelected(null)}
+      width="2xl"
+      title={selectedDetail ? `${selectedDetail.row.asset.asset} · recuperación desde mínimos recientes` : ''}
+      description={selectedDetail ? 'Últimos 64 cierres de 5 min y contexto de la recuperación observada.' : undefined}
+      actions={selectedDetail ? <a className="text-cyan-300 underline" href={`https://www.binance.com/en/trade/${selectedDetail.row.asset.asset}_USDT?type=spot`} target="_blank" rel="noreferrer">Abrir gráfico en Binance ↗</a> : undefined}
+    >
+      {selectedDetail && <div className="space-y-3 text-xs text-slate-300">
+        <div className="text-cyan-300"><Sparkline values={selectedDetail.rebound.fast.slice(-64).map(k => k.close)} /></div>
+        <p className="text-slate-400">Últimos 64 cierres de 5 min. {selectedDetail.rebound.reasons.join(' · ') || (selectedDetail.rebound.provisional ? 'Recuperación temprana observada, todavía sin confirmación de cierre. Mayor posibilidad de giro fallido.' : 'Rebote con cierre de 5 minutos y avance observado; no garantiza continuidad.')}</p>
+        <p>Mínimo del tramo ({selectedDetail.rebound.lowPeriod ?? 'pendiente'}): {value(selectedDetail.rebound.low, 6)} · Recuperado de la caída: {selectedDetail.rebound.recoveredShare === undefined ? 'Pendiente' : percent(selectedDetail.rebound.recoveredShare * 100)} · ATR 5m: {value(selectedDetail.rebound.atr, 6)} · Compras agresoras 5m: {percent(selectedDetail.rebound.buyers)} · VWAP sesión {selectedDetail.a.sessions.date ?? 'pendiente'}: {value(selectedDetail.a.sessions.vwap, 6)} · Gap del token: {percent(selectedDetail.a.sessions.gap)}</p>
+        <details className="text-slate-400"><summary className="cursor-pointer">Caídas comparadas por ventana</summary>{selectedDetail.rebound.windows.map(w => <p key={w.period}>{w.period}: caída {percent(-w.fall)} · desde mínimo {percent(w.distance)} · vela {new Date(w.lowAt).toLocaleString('es-CL')}</p>)}<p>Se elige la mayor caída ponderada por cercanía al mínimo: caída / (1 + 3 × distancia). Empates: ventana más corta. Cada máximo precede al mínimo; no se supone el orden de los extremos dentro de una misma vela.</p></details>
+        <p className="text-slate-400">El objetivo es recuperar un tercio del descenso observado; es una referencia, no una previsión. La invalidación pertenece a esta lectura: si abres una posición, no la desplaces hacia abajo para seguir una nueva caída. El spread y el deslizamiento pueden impedir salir al precio esperado.</p>
+      </div>}
+    </Dialog>
     <p className="text-xs text-slate-500">Rebotes independientes por ventana. Recuperación = (precio − mínimo) / (máximo anterior − mínimo); debe ser menor de 1/3 y la distancia al mínimo menor de 3%. Cada período conserva su mínimo y fecha. Prioridad alta exige giro, datos recientes, spread ≤0,30% y B/R neto ≥1,2. El contexto de 14 días bloquea retrocesos pequeños después de subidas fuertes; volver a un mínimo ya rebotado se distingue como retesteo. Inusuales ({unusualCaps.label}): {unusualCaps.description} Solo se muestran al cruzar el umbral actual. Avisos tras 10 s y nueva cotización; pausa de 5 min por episodio. Ritmo usa velas cerradas de 1 min. Las puntuaciones no son probabilidades. En seguimiento, los meses de mínimos son meses calendario, con resolución diaria.</p>
   </section>;
 }

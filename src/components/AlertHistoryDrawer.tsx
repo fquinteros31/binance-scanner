@@ -11,7 +11,8 @@ import {
   Flame,
 } from 'lucide-react';
 import { AlertTrigger, ProcessedCoin } from '../types';
-import { formatPrice, formatVolume, getBinanceTradeUrl } from '../utils/binance';
+import { formatPrice, getBinanceTradeUrl } from '../utils/binance';
+import { Dialog } from './ui/Dialog';
 
 interface AlertHistoryDrawerProps {
   isOpen: boolean;
@@ -30,46 +31,17 @@ export const AlertHistoryDrawer: React.FC<AlertHistoryDrawerProps> = ({
   onClearHistory,
   onSelectCoin,
 }) => {
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/70 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-slate-900 border-l border-slate-800 h-full flex flex-col shadow-2xl animate-in slide-in-from-right duration-200">
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-slate-800 bg-slate-950/80">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-amber-400">
-              <History className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">Historial de Alarmas</h3>
-              <p className="text-xs text-slate-400">
-                {alerts.length} alertas guardadas
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {alerts.length > 0 && (
-              <button
-                onClick={onClearHistory}
-                className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-slate-400 transition cursor-pointer"
-                title="Limpiar registro de alarmas"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Alert List */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+    <Dialog
+      open={isOpen}
+      onClose={onClose}
+      side
+      width="md"
+      title="Historial de Alarmas"
+      description={`${alerts.length} alertas guardadas`}
+      actions={alerts.length > 0 ? <button type="button" onClick={onClearHistory} className="rounded-lg border border-rose-500/50 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:border-rose-400">Limpiar registro de alarmas</button> : undefined}
+    >
+      <div className="space-y-3">
           {alerts.length === 0 ? (
             <div className="text-center py-16 text-slate-500 space-y-2">
               <History className="w-10 h-10 mx-auto text-slate-600 mb-2" />
@@ -183,8 +155,7 @@ export const AlertHistoryDrawer: React.FC<AlertHistoryDrawerProps> = ({
               );
             })
           )}
-        </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

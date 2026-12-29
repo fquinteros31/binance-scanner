@@ -1,4 +1,5 @@
-import { useEffect,useMemo,useRef,useState } from 'react';
+import { useEffect,useMemo,useState } from 'react';
+import { Dialog } from '../components/ui/Dialog';
 import { historicalCandles } from '../historical/binance';
 import { chileTime,displayDate } from '../historical/time';
 import type { Candle } from '../utils/analysis';
@@ -34,11 +35,9 @@ function MinuteCandles({bars,window,end,focused,onFocus}:{bars:Candle[];window:C
 
 export function CustomDateDetailModal({symbol,day,window,snapshotAt,onClose}:{symbol:string;day:CustomDay;window:CustomWindow;snapshotAt:number;onClose:()=>void}){
   const [bars,setBars]=useState<Candle[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[focused,setFocused]=useState<Candle|undefined>();
-  const closeRef=useRef<HTMLButtonElement>(null);
   const resolution=window.resolution??'1m',step=resolution==='1s'?1000:60000,context=resolution==='1s'?60000:3600000;
   const end=Math.min(window.end+context,Math.floor(snapshotAt/step)*step-1),start=window.start-context;
   const key=`${symbol}:${start}:${end}`;
-  useEffect(()=>{closeRef.current?.focus();const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape')onClose();};globalThis.addEventListener('keydown',onKey);return()=>globalThis.removeEventListener('keydown',onKey);},[onClose]);
   useEffect(()=>{
     const controller=new AbortController();setFocused(undefined);setError('');
     const cached=chartCache.get(key);
@@ -53,19 +52,25 @@ export function CustomDateDetailModal({symbol,day,window,snapshotAt,onClose}:{sy
     return()=>controller.abort();
   },[key,symbol,start,end]);
   const selectedBars=useMemo(()=>bars.filter(bar=>bar.time>=window.start&&bar.time<=window.end),[bars,window.start,window.end]);
-  return <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-1 sm:p-2" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
-    <div role="dialog" aria-modal="true" aria-label={`Detalle ${symbol} ${displayDate(day.date)}`} className="h-[97vh] w-[98vw] max-w-none overflow-y-auto rounded-2xl border border-amber-500/40 bg-slate-900 p-3 text-sm shadow-2xl sm:p-5">
-      <div className="flex items-start justify-between gap-3"><div><h3 className="text-lg font-semibold text-amber-200">{symbol} · {displayDate(day.date)}</h3><p className="text-xs text-slate-400">Horario elegido: {stamp(window.start,resolution==='1s')} → {stamp(resolution==='1s'?window.end+1:window.end,resolution==='1s')}{resolution==='1s'?' (fin exclusivo)':''} · America/Santiago</p></div><button ref={closeRef} className="rounded border border-slate-700 px-3 py-1 hover:border-amber-400" onClick={onClose} aria-label="Cerrar detalle">Cerrar ×</button></div>
-      <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+  return <Dialog
+    open
+    onClose={onClose}
+    width="6xl"
+    closeLabel="Cerrar detalle"
+    title={`${symbol} · ${displayDate(day.date)}`}
+    description={`Horario elegido: ${stamp(window.start,resolution==='1s')} → ${stamp(resolution==='1s'?window.end+1:window.end,resolution==='1s')}${resolution==='1s'?' (fin exclusivo)':''} · America/Santiago`}
+  >
+    <div className="space-y-3 text-sm">
+      <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
         <div><span className="text-slate-400">Resultado</span><strong className="block">{pct(day.changePct)} · {price(day.startPrice)} → {price(day.endPrice)}</strong></div>
         <div><span className="text-slate-400">Máxima caída desde inicio</span><strong className="block text-rose-300">{pct(day.lowPct)} · {price(day.lowPrice)}</strong><small>{stamp(day.lowTime,resolution==='1s')}</small></div>
         <div><span className="text-slate-400">Máxima subida desde inicio</span><strong className="block text-emerald-300">{pct(day.highPct)} · {price(day.highPrice)}</strong><small>{stamp(day.highTime,resolution==='1s')}</small></div>
         <div><span className="text-slate-400">Desde el mínimo hasta el cierre</span><strong className="block">{pct(day.recoveryPct)}</strong><small>{day.recoveredDropSharePct===undefined?'Sin caída bajo el inicio':`${pct(day.recoveredDropSharePct)} de la caída inicial recuperada`}</small></div>
       </div>
-      <p className="mt-3 text-xs text-slate-300">{order(day)} · Datos: {day.quality} · Velas del horario: {selectedBars.length}. Si ambos extremos están en la misma vela de {resolution==='1s'?'1 segundo':'1 minuto'}, no se conoce su orden intravela.</p>
-      <p className="mt-3 text-xs text-slate-400">Velas {resolution} · barra amarilla bajo el eje de horas = horario elegido · {resolution==='1s'?'un minuto':'una hora'} de contexto a cada lado cuando hay datos. Pulsa una vela para ver sus precios.{end<window.end+context?' El contexto posterior sigue en curso y se muestra solo hasta la última vela cerrada.':''}</p>
-      <div className="mt-2">{loading?<p className="p-6 text-slate-400">Cargando velas al abrir el detalle…</p>:error?<p role="alert" className="p-6 text-rose-300">{error}</p>:bars.length?<MinuteCandles bars={bars} window={window} end={end} focused={focused} onFocus={setFocused}/>:<p className="p-6 text-slate-400">No hay velas disponibles para este intervalo.</p>}</div>
-      {focused&&<p className="mt-2 text-xs text-amber-200">{stamp(focused.time,resolution==='1s')} · Open {price(focused.open)} · Máx {price(focused.high)} · Mín {price(focused.low)} · Cierre {price(focused.close)} · Volumen {focused.volume.toFixed(4)}</p>}
+      <p className="text-xs text-slate-300">{order(day)} · Datos: {day.quality} · Velas del horario: {selectedBars.length}. Si ambos extremos están en la misma vela de {resolution==='1s'?'1 segundo':'1 minuto'}, no se conoce su orden intravela.</p>
+      <p className="text-xs text-slate-400">Velas {resolution} · barra amarilla bajo el eje de horas = horario elegido · {resolution==='1s'?'un minuto':'una hora'} de contexto a cada lado cuando hay datos. Pulsa una vela para ver sus precios.{end<window.end+context?' El contexto posterior sigue en curso y se muestra solo hasta la última vela cerrada.':''}</p>
+      <div>{loading?<p className="p-6 text-slate-400">Cargando velas al abrir el detalle.</p>:error?<p role="alert" className="p-6 text-rose-300">{error}</p>:bars.length?<MinuteCandles bars={bars} window={window} end={end} focused={focused} onFocus={setFocused}/>:<p className="p-6 text-slate-400">No hay velas disponibles para este intervalo.</p>}</div>
+      {focused&&<p className="text-xs text-amber-200">{stamp(focused.time,resolution==='1s')} · Open {price(focused.open)} · Máx {price(focused.high)} · Mín {price(focused.low)} · Cierre {price(focused.close)} · Volumen {focused.volume.toFixed(4)}</p>}
     </div>
-  </div>;
+  </Dialog>;
 }

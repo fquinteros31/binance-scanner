@@ -22,6 +22,7 @@ import { SignalBadge } from './SignalBadge';
 import { signalForCoin, formatPercent } from '../utils/scanner';
 import { ProcessedCoin, KlineData, ScannerModule, BottomTimeframe } from '../types';
 import { formatPrice, formatVolume, getBinanceTradeUrl } from '../utils/binance';
+import { Dialog } from './ui/Dialog';
 
 interface CoinDetailModalProps {
   module?: ScannerModule;
@@ -84,61 +85,27 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
   const fib500 = low24 + dropDistance * 0.500;
   const fib618 = low24 + dropDistance * 0.618;
 
+  const updatedSeconds = Math.max(0, Math.floor((Date.now() - (coin.priceUpdatedAt ?? 0)) / 1000));
+  const actions = <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+    <div className="flex items-center gap-2 text-xs text-slate-400">
+      <Info className="h-4 w-4 shrink-0 text-amber-400" />
+      <span>Ejecución manual directa en el libro oficial de Binance Spot.</span>
+    </div>
+    <div className="flex w-full items-center gap-2 sm:w-auto">
+      <a href={getBinanceTradeUrl(coin.baseAsset, coin.quoteAsset)} target="_blank" rel="noopener noreferrer" className="flex-1 rounded-xl bg-slate-800 px-4 py-2.5 text-center text-xs font-semibold text-slate-300 transition hover:bg-slate-700 sm:flex-none">Abrir en Binance Spot</a>
+      <a id="btn-execute-binance-spot" href={getBinanceTradeUrl(coin.baseAsset, coin.quoteAsset)} target="_blank" rel="noopener noreferrer" className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 px-5 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:from-amber-400 hover:to-amber-300 sm:flex-none"><span>Abrir Orden en Binance</span><ExternalLink className="h-4 w-4" /></a>
+    </div>
+  </div>;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh]">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/80">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-400 flex items-center justify-center font-mono font-bold text-slate-950 text-base shadow-md">
-              {coin.baseAsset.slice(0, 3)}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <a
-                  href={getBinanceTradeUrl(coin.baseAsset, coin.quoteAsset)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-lg font-bold text-white font-mono hover:text-amber-400 underline decoration-amber-500/40 hover:decoration-amber-400 underline-offset-2 flex items-center gap-1 group/link"
-                  title="Abrir en Binance Spot"
-                >
-                  <span>{coin.baseAsset}</span>
-                  <span className="text-slate-400 font-normal text-sm">/{coin.quoteAsset}</span>
-                  <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover/link:text-amber-400" />
-                </a>
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-mono font-bold">
-                  BINANCE SPOT
-                </span>
-                <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                  24h: {coin.priceChangePercent.toFixed(2)}%
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 font-mono">
-                Precio: <span className="text-white font-bold">${formatPrice(coin.lastPrice)}</span> • Vol 24h: {formatVolume(coin.quoteVolume24h)}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <a
-              href={getBinanceTradeUrl(coin.baseAsset, coin.quoteAsset)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition shadow-sm"
-              title={`Abrir ${coin.baseAsset}/${coin.quoteAsset} en Binance Spot`}
-            >
-              <span>Abrir en Binance Spot</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
+    <Dialog
+      open={!!coin}
+      onClose={onClose}
+      width="4xl"
+      title={<span className="flex flex-wrap items-center gap-2"><span>{coin.baseAsset}/{coin.quoteAsset}</span><span className="rounded border border-amber-500/30 bg-amber-500/20 px-1.5 py-0.5 font-mono text-xs font-bold text-amber-300">BINANCE SPOT</span><span className="rounded-full border border-rose-500/30 bg-rose-500/20 px-2 py-0.5 font-mono text-xs font-bold text-rose-300">24h: {coin.priceChangePercent.toFixed(2)}%</span></span>}
+      description={<span className="font-mono">Precio: <strong className="text-white">${formatPrice(coin.lastPrice)}</strong> · Última lectura · {updatedSeconds} s · Vol 24h: {formatVolume(coin.quoteVolume24h)}</span>}
+      actions={actions}
+    >
+      <div className="-mx-4 -mt-4 space-y-4 sm:-mx-5">
         {/* Multi-Timeframe Quick Bar in Modal */}
         <div className="px-6 py-2.5 bg-slate-950/60 border-b border-slate-800/80 flex items-center justify-between overflow-x-auto gap-4">
           <span className="text-xs text-slate-400 font-medium shrink-0">
@@ -224,11 +191,12 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-6">
+        <div className="space-y-6 px-4 pb-2 sm:px-5">
           {/* TAB 1: BUY THE DIP CALCULATOR */}
           {activeTab === 'calculator' && (
             <div className="space-y-6">
               <p className="text-xs text-slate-400">Último precio recibido hace {Math.max(0, Math.floor((Date.now() - (coin.priceUpdatedAt ?? 0)) / 1000))} s. Análisis: {coin.analysisUpdatedAt ? new Date(coin.analysisUpdatedAt).toLocaleTimeString('es-CL') : 'pendiente'}.</p>
+              <h3 className="text-sm font-semibold text-slate-200">Estado y razones</h3>
               <EntryWatch coin={coin} module={module} timeframes={timeframes} now={Date.now()} /><SignalBadge signal={displayedSignal} />
               {(() => {
                 const observed = coin.observedPace;
@@ -586,36 +554,7 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
           )}
         </div>
 
-        {/* Modal Footer: Direct Binance Execution CTA */}
-        <div className="p-4 sm:p-6 border-t border-slate-800 bg-slate-950 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <Info className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>
-              Ejecución manual directa en el libro oficial de Binance Spot.
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <button
-              onClick={onClose}
-              className="w-1/2 sm:w-auto px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition cursor-pointer"
-            >
-              Cerrar
-            </button>
-
-            <a
-              id="btn-execute-binance-spot"
-              href={getBinanceTradeUrl(coin.baseAsset, coin.quoteAsset)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-1/2 sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer active:scale-95"
-            >
-              <span>Abrir Orden en Binance</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
-          </div>
-        </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

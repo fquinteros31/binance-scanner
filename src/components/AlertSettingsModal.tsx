@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Dialog } from './ui/Dialog';
 import {
   X,
   Bell,
@@ -40,7 +41,6 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
   );
   const [testSent, setTestSent] = useState(false);
 
-  if (!isOpen) return null;
 
   const handleRequestPush = async () => {
     const result = await requestNotificationPermission();
@@ -81,33 +81,15 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/80">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-              <Sliders className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white">
-                Configuración de Alarmas &amp; Notificaciones Push
-              </h3>
-              <p className="text-xs text-slate-400">
-                Personaliza cómo y cuándo recibir alertas instantáneas en tu dispositivo.
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="p-6 space-y-6 overflow-y-auto">
+    <Dialog
+      open={isOpen}
+      onClose={onClose}
+      title="Configuración de Alarmas & Notificaciones Push"
+      description="Personaliza cómo y cuándo recibir alertas instantáneas en tu dispositivo."
+      width="2xl"
+      actions={<div className="flex justify-end"><button type="button" onClick={onClose} className="rounded-xl bg-amber-500 px-6 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-amber-400">Guardar y Continuar</button></div>}
+    >
+      <div className="space-y-6">
           {/* SECTION 1: SOUND ALARM SETTINGS */}
           <div className="bg-slate-950/80 rounded-2xl border border-slate-800 p-5 space-y-4">
             <div className="flex items-center justify-between">
@@ -258,16 +240,6 @@ export const AlertSettingsModal: React.FC<AlertSettingsModalProps> = ({
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="p-4 sm:p-6 border-t border-slate-800 bg-slate-950 flex justify-end">
-          <button
-            onClick={onClose}
-            className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition cursor-pointer"
-          >
-            Guardar y Continuar
-          </button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };
