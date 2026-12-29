@@ -36,7 +36,8 @@ test('quick summary always selects days and exports multiple days of blocks in o
   await duration.selectOption('5');
   await section.getByLabel('Usar todos los activos correspondientes al reporte').uncheck();
   await section.getByLabel('Símbolos separados por coma o espacio').fill('COINBUSDT, MSTRBUSDT');
-  await section.getByLabel('Separar reportes por símbolos').check();
+  await expect(section.getByLabel('Separar reportes por símbolos')).toBeDisabled();
+  await expect(section.getByTestId('report-separation-explanation')).toContainText('no admite separación por símbolo');
   const generate=async()=>{
     await section.getByRole('button',{name:'Generar reporte',exact:true}).click();
     const dialog=page.getByRole('dialog');

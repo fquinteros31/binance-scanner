@@ -1,4 +1,5 @@
 import { useEffect,useRef,useState } from 'react';
+import { exposedReportTypes, historicalReportVariants, buildReportSummary, batchDiagnostic, orderBatchJobs, batchJobHasError } from './reportSummary';
 import { fetchCatalog,initialCatalog } from '../bstocks/catalog';
 import { reportStorage,reportDownloadUrl,ReportStorageError } from './storageClient';
 import { AsyncState } from '../components/ui/AsyncState';
@@ -10,12 +11,12 @@ import { summaryHours } from './compactSummary';
 import { currentReportConfig,dayFilterLabels,defaultDayFilter } from './dayFilter';
 import type { HistoricalDayFilter } from './types';
 
-const types:[HistoricalReportType,string][]=[['bstocks','Reporte general de bStocks'],['bstocks_summary','bStocks · resumen rápido por bloques'],['bstocks_daily','bStocks · resumen diario 10:30–10:29 (Chile)'],['crypto','Crypto + crypto proxies']];
+const types = exposedReportTypes;
 const defaults=[...cryptoProxySymbols];
 const button='rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm hover:border-cyan-400 disabled:opacity-50';
 const formatBytes=(bytes:number)=>bytes>=1048576?`${(bytes/1048576).toFixed(2)} MiB`:`${(bytes/1024).toFixed(1)} KiB`;
 export function HistoricalReportsModule({active}:{active:boolean}){
-  const today=chileDate(Date.now()),[catalog,setCatalog]=useState(initialCatalog),[snapshot,setSnapshot]=useState<ReportStorageSnapshot|null>(null),[error,setError]=useState(''),[starting,setStarting]=useState(false),[cancelling,setCancelling]=useState(false),[confirmOpen,setConfirmOpen]=useState(false),mutation=useRef(false),sequence=useRef(0),restored=useRef(false),backRef=useRef<HTMLButtonElement>(null),generateRef=useRef<HTMLButtonElement>(null),pendingSymbols=useRef<string[]|null>(null),pendingBatchId=useRef<string|null>(null);
+  const today=chileDate(Date.now()),[catalog,setCatalog]=useState(initialCatalog),[snapshot,setSnapshot]=useState<ReportStorageSnapshot|null>(null),[error,setError]=useState(''),[starting,setStarting]=useState(false),[cancelling,setCancelling]=useState(false),[confirmOpen,setConfirmOpen]=useState(false),mutation=useRef(false),sequence=useRef(0),restored=useRef(false),backRef=useRef<HTMLButtonElement>(null),generateRef=useRef<HTMLButtonElement>(null),pendingSymbols=useRef<string[]|null>(null),pendingBatchId=useRef<string|null>(null),userEdited=useRef(false);
   const batch=snapshot?.batch,running=starting||batch?.state==='running',progress=batch?.progress??{done:0,total:0,message:''};
   const saved=batch?.jobs.filter(job=>job.state==='saved'&&job.file)??[];
   const savedBytes=saved.reduce((total,job)=>total+(job.file?.bytes??0),0);
@@ -23,6 +24,8 @@ export function HistoricalReportsModule({active}:{active:boolean}){
   const [config,setConfig]=useState<HistoricalConfig>({dayFilters:{bstocks:'weekdays',bstocks_daily:'all',crypto:'all'},types:['bstocks'],periodDays:5,start:addDays(today,-4),end:today,weekends:1,openingStartTime:'10:30',openingEndTime:'10:35',bstocksIntervalSeconds:15,bstocksTimeRanges:[{start:'04:30',end:'18:00'}],allAssets:true,separateBySymbol:false,symbols:defaults,includeBTC:true,includeETH:true});
   const [symbols,setSymbols]=useState(defaults.join(', '));
   const [retry,setRetry]=useState(0);
+  const [onlyErrors,setOnlyErrors]=useState(false);
+  const [diagnosticNotice,setDiagnosticNotice]=useState('');
   const closeConfirm=()=>{setConfirmOpen(false);pendingSymbols.current=null;pendingBatchId.current=null;requestAnimationFrame(()=>generateRef.current?.focus());};
   useEffect(()=>{if(!active)return;const c=new AbortController();fetchCatalog(c.signal).then(setCatalog).catch(()=>{});return()=>c.abort();},[active]);
   useEffect(()=>{
@@ -33,7 +36,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
       const request=++sequence.current,next=await reportStorage('',undefined,controller.signal);
       if(controller.signal.aborted||request!==sequence.current)return;
       setSnapshot(next);setError(old=>old==='Carpeta en uso por otro servidor'?'':old);
-      if(!restored.current){restored.current=true;if(next.batch){setConfig(currentReportConfig(next.batch.config));setSymbols(next.batch.config.symbols.join(', '));}}
+      if(!restored.current){restored.current=true;if(next.batch&&!userEdited.current){setConfig(currentReportConfig(next.batch.config));setSymbols(next.batch.config.symbols.join(', '));}}
     }catch(cause){if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'No se pudo leer la carpeta de reportes');}
     finally{if(!controller.signal.aborted)timer=setTimeout(poll,1500);}};
     void poll();return()=>{controller.abort();clearTimeout(timer);};
@@ -47,8 +50,9 @@ export function HistoricalReportsModule({active}:{active:boolean}){
   },[confirmOpen]);
   useEffect(()=>{if(!active)setConfirmOpen(false);},[active]);
   if(!active)return null;
-  const update=<K extends keyof HistoricalConfig>(key:K,value:HistoricalConfig[K])=>setConfig(old=>({...old,[key]:value}));
-  const toggleType=(type:HistoricalReportType)=>setConfig(old=>{const adding=!old.types.includes(type),types=adding?[...old.types,type]:old.types.filter(v=>v!==type);return {...old,types,...(adding&&(type==='bstocks_daily'||type==='bstocks_summary')&&(old.periodDays==='4h'||old.periodDays==='16h')?{periodDays:type==='bstocks_summary'?5 as const:1 as const}:{})};});
+  const update=<K extends keyof HistoricalConfig>(key:K,value:HistoricalConfig[K])=>{userEdited.current=true;setConfig(old=>({...old,[key]:value}));};
+  const updateSymbols=(value:string)=>{userEdited.current=true;setSymbols(value);};
+  const toggleType=(type:HistoricalReportType)=>{userEdited.current=true;return setConfig(old=>{const adding=!old.types.includes(type),types=adding?[...old.types,type]:old.types.filter(v=>v!==type);return {...old,types,...(adding&&(type==='bstocks_daily'||type==='bstocks_summary')&&(old.periodDays==='4h'||old.periodDays==='16h')?{periodDays:type==='bstocks_summary'?5 as const:1 as const}:{})};});};
   const parseDraft=():string[]|null=>{
     setError('');const parsed:string[]=[...new Set<string>(symbols.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
     const invalid=parsed.filter(symbol=>!/^[A-Z0-9]+USDT$/.test(symbol));
@@ -89,12 +93,22 @@ export function HistoricalReportsModule({active}:{active:boolean}){
     finally{mutation.current=false;setCancelling(false);}
   };
 
-  return <><section className="space-y-4" aria-label="Reportería histórica">
+  const summary=buildReportSummary(config,catalog);
+  const orderedJobs=batch?orderBatchJobs(batch.jobs):[];
+  const visibleJobs=orderedJobs.filter(job=>!onlyErrors||batchJobHasError(job));
+  const copyDiagnostic=async()=>{
+    if(!batch)return;
+    const text=batchDiagnostic(snapshot?.directory??'',batch);
+    try{await navigator.clipboard?.writeText(text);setDiagnosticNotice('Diagnóstico copiado.');}
+    catch{setDiagnosticNotice(text);}
+  };  return <><section className="space-y-4" aria-label="Reportería histórica">
     <div className="rounded-2xl border border-cyan-700/50 bg-slate-900 p-5"><h2 className="text-xl font-semibold text-cyan-300">Reportería histórica</h2><p className="mt-2 text-sm text-slate-400">Genera datasets Markdown con datos históricos puros de Binance Spot. Sin señales ni recomendaciones. Los archivos se dividen por su tamaño real en UTF-8, hasta 10 MiB por parte, incluidos los encabezados. Pueden reunir todos los días que quepan. Las partes se numeran con ceros iniciales para conservar el orden, sin cortar filas y repitiendo los encabezados de tablas y activos cuando corresponde. Los tramos consecutivos completos sin movimiento de precio se compactan automáticamente: muestran inicio, fin y cantidad de intervalos, con volumen total. Si el precio se mueve y vuelve, se conservan sus máximos y mínimos; no se agrupa solo por coincidir el cierre. El filtro de días se configura por reporte. La generación continúa al cambiar de módulo o recargar la página mientras la aplicación local siga abierta. BTC y ETH cuentan como activos adicionales cuando se incluyen.</p></div>
     <fieldset disabled={running} className="space-y-4 disabled:opacity-70">
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"><h3 className="font-semibold">1. Tipo de reporte</h3><div className="flex flex-wrap gap-4">{types.map(([value,label])=><label key={value} className="flex gap-2"><input type="checkbox" checked={config.types.includes(value)} onChange={()=>toggleType(value)}/>{label}</label>)}</div></div>
+      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"><h3 className="font-semibold">1. Qué generar</h3><div className="flex flex-wrap gap-4">{types.map(([value,label])=><label key={value} className="flex gap-2"><input type="checkbox" checked={config.types.includes(value)} onChange={()=>toggleType(value)}/>{label}</label>)}</div></div>
+        <p className="text-xs text-slate-500" data-testid="report-types-note">Opciones expuestas en el formulario: 4. El servidor también acepta variantes históricas: {historicalReportVariants.map(([,label])=>label).join('; ')}.</p>
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-        <h3 className="font-semibold">Días incluidos por reporte</h3>
+        <h3 className="font-semibold">2. Fechas y horarios</h3>
+        <h4 className="font-semibold text-sm">Días incluidos por reporte</h4>
         <div className="flex flex-wrap gap-4">{types.filter(([type])=>config.types.includes(type)).map(([type,label])=><label key={type} className="text-sm">{label}<select aria-label={`Días incluidos · ${label}`} className="ml-2 rounded border border-slate-700 bg-slate-950 p-2" value={config.dayFilters?.[type]??defaultDayFilter(type)} onChange={e=>update('dayFilters',{...config.dayFilters,[type]:e.target.value as HistoricalDayFilter})}>{Object.entries(dayFilterLabels).map(([value,text])=><option key={value} value={value}>{text}</option>)}</select></label>)}</div>
         <p className="text-xs text-slate-400">Fines de semana = sábado y domingo, en hora de Chile. Se usa la fecha inicial de cada ventana; los horarios nocturnos y el resumen diario se conservan completos. En «Últimas horas» se filtra cada día calendario dentro del tramo.</p>
         {config.types.includes('bstocks_summary')&&<fieldset className="space-y-3 rounded-lg border border-cyan-700 p-3">
@@ -103,7 +117,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
           <p className="text-xs text-slate-400">Elige varios días o un rango de fechas en «Período general». Selecciona una única duración de 1 a 24 horas. Cada día se divide desde medianoche en bloques de esa duración: por ejemplo, 4h = 00–04, 04–08, 08–12, etc. Si la duración no divide las 24 horas, el último bloque del día es más corto y se marca como parcial. Si el período incluye hoy, llega hasta el último minuto cerrado y marca el bloque en curso como parcial. Una fila por bStock y bloque: apertura, máximo, mínimo, cierre, variaciones y volumen. Usa velas de 1 minuto y omite el detalle de cada vela. Reúne todos los días, bloques y activos que quepan en cada archivo, con un límite de 10 MiB por parte, según su tamaño real y sin cortar filas. «Separar reportes por símbolos» no se aplica a este resumen.</p>
           <button type="button" className={button} onClick={()=>setConfig(old=>({...old,types:['bstocks_summary'],summaryMode:'blocks',periodDays:old.periodDays==='4h'||old.periodDays==='16h'?5:old.periodDays}))}>Seleccionar solo el resumen rápido</button>
         </fieldset>}
-        <h3 className="font-semibold">2. Período</h3>
+        <h4 className="font-semibold text-sm">Período y horarios</h4>
         <div className="flex flex-wrap gap-3 items-center">
           <label>Período general <select className="bg-slate-950 border border-slate-700 rounded p-2 ml-2" value={config.periodDays} onChange={e=>update('periodDays',e.target.value==='custom'||e.target.value==='4h'||e.target.value==='16h'?e.target.value:Number(e.target.value) as 1|2|5|10|15|20|30)}>
             <option value="4h" disabled={config.types.includes('bstocks_daily')||config.types.includes('bstocks_summary')}>Últimas 4 horas</option>
@@ -128,11 +142,18 @@ export function HistoricalReportsModule({active}:{active:boolean}){
         {config.types.some(type=>type!=='bstocks_summary')&&<p className="text-xs text-slate-500">«Últimas 4 horas» y «Últimas 16 horas» abarcan ventanas continuas hasta el último minuto cerrado. El reporte general usa el intervalo OHLC elegido; crypto usa velas de 1 minuto. Para obtener datos segundo a segundo, usa el reporte general con intervalo 1. Para bStocks y crypto, «Último día» es hoy en America/Santiago desde las 00:00 hasta la última vela disponible; «Últimos 2 días» incluye ayer completo y hoy en curso. El resumen diario abarca desde las 10:30 de la fecha elegida hasta las 10:29 del día siguiente, en America/Santiago. Antes de las 10:30, «Último día» usa la ventana iniciada ayer. El tramo actual se marca en curso y llega solo hasta la última vela disponible. En fechas personalizadas, cada fecha corresponde al inicio de una ventana.</p>}
         {config.periodDays==='custom'&&<div className="flex gap-3"><label>Fecha inicial <input type="date" className="bg-slate-950 border border-slate-700 rounded p-2 ml-2" value={config.start} onChange={e=>update('start',e.target.value)}/></label><label>Fecha final <input type="date" className="bg-slate-950 border border-slate-700 rounded p-2 ml-2" value={config.end} onChange={e=>update('end',e.target.value)}/></label></div>}
       </div>
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"><h3 className="font-semibold">3. Activos</h3><label className="flex gap-2"><input type="checkbox" checked={config.allAssets} onChange={e=>update('allAssets',e.target.checked)}/>Usar todos los activos correspondientes al reporte</label>{!config.allAssets&&<><label className="block">Símbolos separados por coma o espacio<textarea className="mt-2 block min-h-24 w-full rounded border border-slate-700 bg-slate-950 p-3 font-mono" value={symbols} onChange={e=>setSymbols(e.target.value)} placeholder="INTWBUSDT, CRCLBUSDT, BTCUSDT"/></label><label className="flex gap-2"><input type="checkbox" checked={config.separateBySymbol??false} onChange={e=>update('separateBySymbol',e.target.checked)}/>Separar reportes por símbolos</label><p className="text-xs text-slate-400">Genera los reportes seleccionados para cada símbolo en archivos separados, con el símbolo al inicio del nombre. Cada parte admite hasta 10 MiB de Markdown UTF-8, sin límite fijo de días; los cortes conservan el orden por activo y fecha. El resumen rápido reúne los activos y se divide con el mismo límite de tamaño. Se respeta el filtro de días de cada reporte. BTC y ETH también tendrán archivos propios cuando se incluyan. Puedes descargar todos juntos en un ZIP.</p></>}<div className="flex gap-5"><label><input type="checkbox" checked={config.includeBTC} onChange={e=>update('includeBTC',e.target.checked)}/> Incluir BTCUSDT cuando corresponda</label><label><input type="checkbox" checked={config.includeETH} onChange={e=>update('includeETH',e.target.checked)}/> Incluir ETHUSDT cuando corresponda</label></div><p className="text-xs text-slate-500">Catálogo bStocks: {catalog.assets.length} activos · {catalog.fallback?'copia local verificada':'actualizado desde Binance'}.</p></div>
+      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"><h3 className="font-semibold">3. Activos</h3><label className="flex gap-2"><input type="checkbox" checked={config.allAssets} onChange={e=>update('allAssets',e.target.checked)}/>Usar todos los activos correspondientes al reporte</label>{!config.allAssets&&<><label className="block">Símbolos separados por coma o espacio<textarea className="mt-2 block min-h-24 w-full rounded border border-slate-700 bg-slate-950 p-3 font-mono" value={symbols} onChange={e=>updateSymbols(e.target.value)} placeholder="INTWBUSDT, CRCLBUSDT, BTCUSDT"/></label><label className="flex gap-2"><input type="checkbox" checked={config.separateBySymbol??false} disabled={running||summary.jointOnly} onChange={e=>update('separateBySymbol',e.target.checked)}/>Separar reportes por símbolos</label>{summary.jointOnly&&<p className="text-xs text-amber-300" data-testid="report-separation-explanation">{summary.explanation}</p>}<p className="text-xs text-slate-400">Genera los reportes seleccionados para cada símbolo en archivos separados, con el símbolo al inicio del nombre. Cada parte admite hasta 10 MiB de Markdown UTF-8, sin límite fijo de días; los cortes conservan el orden por activo y fecha. El resumen rápido reúne los activos y se divide con el mismo límite de tamaño. Se respeta el filtro de días de cada reporte. BTC y ETH también tendrán archivos propios cuando se incluyan. Puedes descargar todos juntos en un ZIP.</p></>}<div className="flex gap-5"><label><input type="checkbox" checked={config.includeBTC} onChange={e=>update('includeBTC',e.target.checked)}/> Incluir BTCUSDT cuando corresponda</label><label><input type="checkbox" checked={config.includeETH} onChange={e=>update('includeETH',e.target.checked)}/> Incluir ETHUSDT cuando corresponda</label></div><p className="text-xs text-slate-500">Catálogo bStocks: {catalog.assets.length} activos · {catalog.fallback?'copia local verificada':'actualizado desde Binance'}.</p></div>
     </fieldset>
     <div className="rounded-xl border border-slate-800 p-4 space-y-3">
+      <h3 className="font-semibold">4. Destino</h3>
       <p className="text-sm text-slate-300">Carpeta de salida: <code className="break-all">{snapshot?.directory??'reportes_historicos/actual'}</code></p>
       <p className="text-xs text-slate-400">Al iniciar un nuevo lote se reemplazan los archivos del lote anterior en esta carpeta. Descarga primero los que quieras conservar. Cambiar los filtros no borra los archivos guardados. Si se cierra la aplicación local, lo terminado se conserva y lo pendiente se marca como interrumpido al volver.</p>
+      <div data-testid="report-summary" className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300 space-y-1">
+        <p className="font-medium text-slate-100">Resumen antes de generar</p>
+        <p data-testid="report-summary-headline">{summary.headline}</p>
+        <p data-testid="report-summary-details">{summary.details}</p>
+        {summary.explanation&&<p data-testid="report-summary-separation" className="text-amber-300">{summary.explanation}</p>}
+      </div>
       <button ref={generateRef} type="button" className={`${button} border-cyan-500 text-cyan-200`} disabled={running||cancelling||starting||snapshot===null} title={snapshot===null?'Esperando leer el estado de la carpeta de reportes':undefined} onClick={requestGenerate}>{running?'Generando reporte...':'Generar reporte'}</button>
       {batch?.state==='running'&&<button type="button" className={button} disabled={cancelling||starting} onClick={cancel}>{cancelling?'Cancelando...':'Cancelar'}</button>}
       <div role="status" className="text-sm text-slate-300">{starting?'Preparando lote...':progress.message}{progressDetail&&` · ${progressDetail}`}</div>
@@ -140,10 +161,27 @@ export function HistoricalReportsModule({active}:{active:boolean}){
       {error&&(error.includes('requiere iniciar')||error.includes('Failed to fetch')||error.includes('No se pudo leer la carpeta')||error.includes('NetworkError')?<AsyncState variant="storage" compact detail={error} onAction={()=>setRetry(value=>value+1)}/>:<p role="alert" className="text-rose-300">{error}</p>)}
       {batch?.error&&<p className="text-amber-300">{batch.error}</p>}
     </div>
-    {!!batch?.jobs.length&&<div className="space-y-3" aria-label="Estado de los reportes">
-      <div className="flex flex-wrap justify-between gap-3"><h3 className="font-semibold">Estado por reporte · {saved.length}/{batch.jobs.length} guardados</h3>{saved.length>0&&<a role="button" className={button} href={reportDownloadUrl(batch.id)} download>Descargar todos (.zip)</a>}</div>
-      <p className="text-xs text-slate-400">✓ Guardado significa archivo terminado en disco. La descarga individual y el ZIP leen esa carpeta e incluyen solo archivos guardados, incluso mientras sigue el lote. Las advertencias indican datos parciales o faltantes.</p>
-      {batch.jobs.map(job=><article key={job.id} data-report-state={job.state} className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2">
+    {!!batch?.jobs.length&&<div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4" aria-label="Estado de los reportes" data-testid="report-batch">
+      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs space-y-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-slate-100">Estado del lote · {saved.length}/{batch.jobs.length} guardados</h3>
+            <p className="text-slate-400" data-testid="report-batch-meta">Lote <code>{batch.id}</code> · creado {new Date(batch.createdAt).toLocaleString('es-CL')} · estado {batch.state} · avance {batch.progress.done}/{batch.progress.total} · {formatBytes(savedBytes)} guardados</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {saved.length>0&&<a role="button" className={button} href={reportDownloadUrl(batch.id)} download>Descargar todos (.zip)</a>}
+            <button type="button" className={button} onClick={copyDiagnostic}>Copiar diagnóstico</button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-slate-300">
+          <label className="flex items-center gap-1"><input type="checkbox" checked={onlyErrors} onChange={e=>setOnlyErrors(e.target.checked)}/>Solo errores</label>
+          <span>La tarea sigue en el servidor aunque cambies de módulo o recargues esta pestaña; las partes guardadas siguen disponibles.</span>
+        </div>
+        {diagnosticNotice&&<p role="status" data-testid="diagnostic-status" className="break-all text-slate-400">{diagnosticNotice}</p>}
+      </div>
+      <p className="text-xs text-slate-400">✓ Guardado significa archivo terminado en disco. La descarga individual y el ZIP leen esa carpeta e incluyen solo archivos guardados, incluso mientras sigue el lote. Las advertencias indican datos parciales o faltantes. Los archivos utilizables se listan primero.</p>
+      {visibleJobs.length===0&&<p className="text-sm text-slate-400">Sin errores en este lote.</p>}
+      {visibleJobs.map(job=><article key={job.id} data-report-state={job.state} className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><strong>{job.title}</strong><p className="text-sm text-slate-400">{displayDate(job.start)} → {displayDate(job.end)}</p></div><span className={job.state==='saved'?'text-emerald-300':job.state==='error'?'text-rose-300':'text-slate-300'}>{reportStateLabels[job.state]}</span>{job.state==='saved'&&job.file&&<a role="button" className={button} href={reportDownloadUrl(batch.id,job.id)} download={job.file.name}>Descargar .md</a>}</div>
         {job.file&&<small className="block break-all text-slate-500">{job.file.name} · {(job.file.bytes/1048576).toFixed(2)} MiB</small>}
         {job.error&&<p className="text-sm text-rose-300">{job.error}</p>}

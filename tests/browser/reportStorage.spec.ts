@@ -5,6 +5,7 @@ import { downloadFixture } from './reportDownloadsFixture';
 
 test('saved reports remain visible after reload and can be downloaded while another report is running',async({page})=>{
   test.setTimeout(120000);
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
   const now=Date.now(),config={types:['bstocks'] as const,periodDays:1 as const,start:'2026-10-16',end:'2026-10-16',weekends:1 as const,openingEndTime:'10:35',allAssets:false,separateBySymbol:true,symbols:['COINBUSDT','MSTRBUSDT'],includeBTC:false,includeETH:false};
   let batch:StoredReportBatch={format:'binance-historical-batch-v1',id:'lote-1',createdAt:now,updatedAt:now,state:'running',config:{...config,types:['bstocks']},progress:{done:1,total:2,message:'Generando MSTRBUSDT'},jobs:[
     {id:'1',title:'COINBUSDT · OHLC 15s',start:config.start,end:config.end,state:'saved',file:{name:'COINBUSDT.md',title:'COINBUSDT',start:config.start,end:config.end,bytes:12},assets:[{symbol:'COINBUSDT',state:'saved'}]},
@@ -36,12 +37,26 @@ test('saved reports remain visible after reload and can be downloaded while anot
   await expect(section).not.toContainText('hasta 10 días calendario');
   await expect(section.locator('article[data-report-state="saved"]')).toContainText('COINBUSDT');
   await expect(section.locator('article[data-report-state="running"]')).toContainText('MSTRBUSDT');
+  const meta=section.getByTestId('report-batch-meta');
+  await expect(meta).toContainText('Lote lote-1');
+  await expect(meta).toContainText('avance 1/2');
+  await expect(section).toContainText('Estado del lote · 1/2 guardados');
+  await expect(section).toContainText('La tarea sigue en el servidor');
+  await expect(section.locator('article').first()).toContainText('COINBUSDT');
+  await page.getByRole('tab',{name:/^Caídas/}).click();
+  await page.getByRole('tab',{name:/Reportería histórica/}).click();
+  await expect(section.getByTestId('report-batch-meta')).toContainText('Lote lote-1');
+  await expect(section.locator('article[data-report-state="saved"]')).toContainText('COINBUSDT');
+  await section.getByRole('button',{name:'Copiar diagnóstico',exact:true}).click();
+  await expect(section.getByTestId('diagnostic-status')).toContainText('Diagnóstico copiado');
   await expect(section.getByRole('button',{name:'Generar reporte',exact:true})).toHaveCount(0);
   const pending=page.waitForEvent('download');await section.getByRole('button',{name:'Descargar .md',exact:true}).click();
   expect(await readFile((await (await pending).path())!,'utf8')).toBe('# guardado');
   await page.reload();await page.getByRole('tab',{name:/Reportería histórica/}).click();
   await expect(section.locator('article[data-report-state="saved"]')).toContainText('COINBUSDT');
   await expect(section).toContainText('reportes_historicos');
+  await expect(section.getByLabel('Período general')).toHaveValue('1');
+  await expect(section.getByTestId('report-summary-headline')).toContainText('símbolos');
   await section.getByRole('button',{name:'Cancelar',exact:true}).click();
   await expect(section.locator('article[data-report-state="cancelled"]')).toContainText('MSTRBUSDT');
   await expect(section.locator('article[data-report-state="saved"]')).toContainText('COINBUSDT');
