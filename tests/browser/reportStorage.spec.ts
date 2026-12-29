@@ -3,6 +3,23 @@ import { readFile } from 'node:fs/promises';
 import type { StoredReportBatch } from '../../src/historical/storageTypes';
 import { downloadFixture } from './reportDownloadsFixture';
 
+test('I04: un error de API en reportería se limpia al recuperar la consulta',async({page})=>{
+  await page.routeWebSocket(/binance\.vision/,socket=>socket.close());
+  await page.route('https://www.binance.com/bapi/**',route=>route.fulfill({json:{code:'000000',data:[{type:3,cs:'COINBUSDT',ticker:'COIN',chainId:56}]}}));
+  await page.route('https://data-api.binance.vision/**',route=>route.fulfill({json:route.request().url().includes('exchangeInfo')?{symbols:[]}:[]}));
+  let failing=true;
+  await page.route('**/api/historical-reports**',route=>failing?route.fulfill({status:503,json:{error:'Servicio de reportes simulado no disponible',code:'simulated_failure'}}):route.fulfill({json:{directory:'reportes_historicos/actual',batch:null}}));
+  await page.goto('/');
+  await page.getByRole('tab',{name:/Reportería histórica/}).click();
+  const section=page.getByRole('region',{name:'Reportería histórica'});
+  await expect(section.getByRole('alert').filter({hasText:'Servicio de reportes simulado no disponible'})).toBeVisible();
+  failing=false;
+  const started=Date.now();
+  await expect.poll(()=>section.getByRole('alert').filter({hasText:'Servicio de reportes simulado no disponible'}).count(),{timeout:10000}).toBe(0);
+  await expect(section.getByRole('button',{name:'Generar reporte',exact:true})).toBeEnabled();
+  expect(Date.now()-started).toBeLessThan(10000);
+});
+
 test('saved reports remain visible after reload and can be downloaded while another report is running',async({page})=>{
   test.setTimeout(120000);
   await page.context().grantPermissions(['clipboard-read','clipboard-write']);

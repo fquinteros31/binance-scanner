@@ -100,7 +100,7 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
       if(route===`${API_PREFIX}/start`){
         if(method!=='POST'){methodNotAllowed(response,'POST');return;}
         storageHeader(request);
-        if(task||finishing||starting||readers){json(response,409,{error:'Espera a que termine la generación o descarga actual; puedes cancelar el lote en curso',code:'conflict'});return;}
+        if(starting){json(response,409,{error:'El nuevo lote se está preparando',code:'conflict'});return;}
         starting=true;
         let beganId:string|undefined;
         try{
@@ -108,6 +108,7 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
           const expected=raw&&typeof raw==='object'&&!Array.isArray(raw)?(raw as {expectedBatchId?:unknown}).expectedBatchId:undefined;
           if(expected!==null&&(typeof expected!=='string'||!expected))throw new HttpError(400,'Indica el lote esperado para iniciar la generación','invalid_config',[{field:'expectedBatchId',message:'expectedBatchId debe ser null (primer lote) o el ID del lote actual'}]);
           const {config,catalog,warnings}=parseReportRequest(raw);
+          if(task||finishing||readers){json(response,409,{error:'Espera a que termine la generación o descarga actual; puedes cancelar el lote en curso',code:'conflict'});return;}
           const current=await store.read();
           if((current?.id??null)!==expected){json(response,409,{error:'El lote cambió; actualiza la lista de reportes antes de reemplazarlo',code:'stale_batch',...(current?{batch:publicBatch(current)}:{})});return;}
           const now=Date.now(),plan=persistentReportPlan(config,catalog,now);

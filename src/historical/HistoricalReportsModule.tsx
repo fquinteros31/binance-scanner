@@ -16,7 +16,8 @@ const defaults=[...cryptoProxySymbols];
 const button='rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm hover:border-cyan-400 disabled:opacity-50';
 const formatBytes=(bytes:number)=>bytes>=1048576?`${(bytes/1048576).toFixed(2)} MiB`:`${(bytes/1024).toFixed(1)} KiB`;
 export function HistoricalReportsModule({active}:{active:boolean}){
-  const today=chileDate(Date.now()),[catalog,setCatalog]=useState(initialCatalog),[snapshot,setSnapshot]=useState<ReportStorageSnapshot|null>(null),[error,setError]=useState(''),[starting,setStarting]=useState(false),[cancelling,setCancelling]=useState(false),[confirmOpen,setConfirmOpen]=useState(false),mutation=useRef(false),sequence=useRef(0),restored=useRef(false),backRef=useRef<HTMLButtonElement>(null),generateRef=useRef<HTMLButtonElement>(null),pendingSymbols=useRef<string[]|null>(null),pendingBatchId=useRef<string|null>(null),userEdited=useRef(false);
+  const today=chileDate(Date.now()),[catalog,setCatalog]=useState(initialCatalog),[snapshot,setSnapshot]=useState<ReportStorageSnapshot|null>(null),[error,setError]=useState(''),[loadError,setLoadError]=useState(''),[starting,setStarting]=useState(false),[cancelling,setCancelling]=useState(false),[confirmOpen,setConfirmOpen]=useState(false),mutation=useRef(false),sequence=useRef(0),restored=useRef(false),backRef=useRef<HTMLButtonElement>(null),generateRef=useRef<HTMLButtonElement>(null),pendingSymbols=useRef<string[]|null>(null),pendingBatchId=useRef<string|null>(null),userEdited=useRef(false);
+  const visibleError=error||loadError;
   const batch=snapshot?.batch,running=starting||batch?.state==='running',progress=batch?.progress??{done:0,total:0,message:''};
   const saved=batch?.jobs.filter(job=>job.state==='saved'&&job.file)??[];
   const savedBytes=saved.reduce((total,job)=>total+(job.file?.bytes??0),0);
@@ -35,9 +36,9 @@ export function HistoricalReportsModule({active}:{active:boolean}){
       if(mutation.current)return;
       const request=++sequence.current,next=await reportStorage('',undefined,controller.signal);
       if(controller.signal.aborted||request!==sequence.current)return;
-      setSnapshot(next);setError(old=>old==='Carpeta en uso por otro servidor'?'':old);
+      setSnapshot(next);setLoadError('');
       if(!restored.current){restored.current=true;if(next.batch&&!userEdited.current){setConfig(currentReportConfig(next.batch.config));setSymbols(next.batch.config.symbols.join(', '));}}
-    }catch(cause){if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'No se pudo leer la carpeta de reportes');}
+    }catch(cause){if(!controller.signal.aborted)setLoadError(cause instanceof Error?cause.message:'No se pudo leer la carpeta de reportes');}
     finally{if(!controller.signal.aborted)timer=setTimeout(poll,1500);}};
     void poll();return()=>{controller.abort();clearTimeout(timer);};
   },[active,retry]);
@@ -158,7 +159,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
       {batch?.state==='running'&&<button type="button" className={button} disabled={cancelling||starting} onClick={cancel}>{cancelling?'Cancelando...':'Cancelar'}</button>}
       <div role="status" className="text-sm text-slate-300">{starting?'Preparando lote...':progress.message}{progressDetail&&` · ${progressDetail}`}</div>
       {progress.total>0&&<progress className="w-full" max={progress.total} value={progress.done}/>}
-      {error&&(error.includes('requiere iniciar')||error.includes('Failed to fetch')||error.includes('No se pudo leer la carpeta')||error.includes('NetworkError')?<AsyncState variant="storage" compact detail={error} onAction={()=>setRetry(value=>value+1)}/>:<p role="alert" className="text-rose-300">{error}</p>)}
+      {visibleError&&(visibleError.includes('requiere iniciar')||visibleError.includes('Failed to fetch')||visibleError.includes('No se pudo leer la carpeta')||visibleError.includes('NetworkError')?<AsyncState variant="storage" compact detail={visibleError} onAction={()=>setRetry(value=>value+1)}/>:<p role="alert" className="text-rose-300">{visibleError}</p>)}
       {batch?.error&&<p className="text-amber-300">{batch.error}</p>}
     </div>
     {!!batch?.jobs.length&&<div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4" aria-label="Estado de los reportes" data-testid="report-batch">
