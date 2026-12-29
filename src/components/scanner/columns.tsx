@@ -96,7 +96,7 @@ const alertIcons: Record<ScannerAlert['kind'], React.ComponentType<{ className?:
   confirmation: Bell, unusual: Sparkles, movement: Activity, risk: ShieldAlert,
 };
 
-function rowAlertMarkup(coin: ProcessedCoin, context: ScannerColumnContext) {
+export function rowAlertMarkup(coin: ProcessedCoin, context: ScannerColumnContext) {
   const alert = context.rowAlerts[coin.symbol];
   if (!alert || context.now - alert.at >= 20_000) return null;
   const Icon = alertIcons[alert.kind];

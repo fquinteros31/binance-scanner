@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, LayoutGrid, RefreshCw, Search, SlidersHorizontal, Table2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, List, RefreshCw, Search, SlidersHorizontal, Table2, X } from 'lucide-react';
 import type { BottomTimeframe, DropMetric, FilterConfig, ScannerModule } from '../types';
 import { bottomTimeframes } from '../types';
 import type { OpportunityConfig } from '../utils/opportunities';
@@ -312,8 +312,8 @@ export function ScannerToolbar(props: ScannerToolbarProps) {
           <Button id="btn-refresh-manual" variant="primary" onClick={onRefresh} disabled={isRefreshing || refreshDisabled} loading={isRefreshing} aria-label="Actualizar datos de Binance Spot" title={refreshDisabled ? 'Disponible cuando termine la pausa de Binance' : 'Actualizar datos de Binance Spot'}>
             <RefreshCw className="h-4 w-4" aria-hidden="true" /><span className="hidden lg:inline">Actualizar</span>
           </Button>
-          <Button id="btn-view-table" variant={view === 'table' ? 'secondary' : 'ghost'} size="icon" onClick={() => setView('table')} aria-label="Vista de Tabla Detallada" aria-pressed={view === 'table'}><Table2 className="h-4 w-4" aria-hidden="true" /></Button>
-          <Button id="btn-view-cards" variant={view === 'cards' ? 'secondary' : 'ghost'} size="icon" onClick={() => setView('cards')} aria-label="Vista de Tarjetas de Oportunidad" aria-pressed={view === 'cards'}><LayoutGrid className="h-4 w-4" aria-hidden="true" /></Button>
+          <Button id="btn-view-table" variant={view === 'table' ? 'secondary' : 'ghost'} onClick={() => setView('table')} aria-label="Vista de tabla" aria-pressed={view === 'table'}><Table2 className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Tabla</span></Button>
+          <Button id="btn-view-cards" variant={view === 'cards' ? 'secondary' : 'ghost'} onClick={() => setView('cards')} aria-label="Vista de lista" aria-pressed={view === 'cards'}><List className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Lista</span></Button>
         </div>
       </div>
 

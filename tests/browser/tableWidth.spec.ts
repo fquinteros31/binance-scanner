@@ -22,11 +22,16 @@ async function expectNoDocumentOverflow(page: Page, viewport: number, view: stri
 
 test('E01: ninguna tabla ensancha el documento en 360, 390, 768 y 1440 px y cada región desplaza sus columnas', async ({ page }) => {
   test.setTimeout(180000);
+  await page.addInitScript(() => {
+    localStorage.setItem('binance_market_views', JSON.stringify({ 'Tabla Rebotes': 'table', 'Tabla Apertura 11:30': 'table', 'Tabla Asia': 'table', 'Tabla Custom-date': 'table', 'Sesiones anteriores': 'table' }));
+    localStorage.setItem('binance_bstocks_views', JSON.stringify({ bstocks: 'table', watch_stocks: 'table', watch_crypto: 'table' }));
+  });
   const network = await fixture(page, { clock: CLOCK });
   for (const width of [360, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     await openModule(page, 'Caídas');
+    if (width < 640) await page.locator('#btn-view-table').click();
     const main = page.getByRole('region', { name: 'Tabla principal' });
     await expect(main.getByRole('button', { name: 'AAA', exact: true })).toBeVisible();
     await expectNoDocumentOverflow(page, width, 'Caídas');

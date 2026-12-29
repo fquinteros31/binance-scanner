@@ -109,6 +109,7 @@ test('E06: en móvil Moneda no se fija cuando tapa demasiado espacio', async ({ 
   const network = await fixture(page, { live: true });
   await page.goto('/');
   await openModule(page, 'Caídas');
+  await page.locator('#btn-view-table').click();
   const main = page.getByRole('region', { name: 'Tabla principal' });
   await expect(main.getByRole('button', { name: 'AAA', exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(main.locator('table')).toHaveAttribute('data-sticky-coin', 'false');

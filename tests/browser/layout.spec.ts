@@ -54,6 +54,11 @@ for (const viewport of viewports) {
   test(`medidas base de interfaz a ${viewport.width}px`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     await page.setViewportSize(viewport);
+    await page.addInitScript(() => {
+      localStorage.setItem('binance_scanner_view', JSON.stringify({ dips: 'table', pumps: 'table', bottoms: 'table', opportunities: 'table', pace: 'table' }));
+      localStorage.setItem('binance_market_views', JSON.stringify({ 'Tabla Rebotes': 'table', 'Tabla Apertura 11:30': 'table', 'Tabla Asia': 'table', 'Tabla Custom-date': 'table', 'Sesiones anteriores': 'table' }));
+      localStorage.setItem('binance_bstocks_views', JSON.stringify({ bstocks: 'table', watch_stocks: 'table', watch_crypto: 'table' }));
+    });
     const network = await fixture(page, { clock: CLOCK });
     await page.goto('/');
     const selector = page.getByRole('tablist', { name: 'Módulos del escáner' });

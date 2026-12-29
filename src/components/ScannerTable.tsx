@@ -19,15 +19,16 @@ import { downloadRows } from '../utils/tableMarkdown';
 import { TableViewport } from './ui/TableViewport';
 import { AsyncState } from './ui/AsyncState';
 import { unusualCapabilities } from '../utils/unusual';
+import { ScannerListItem } from './scanner/ScannerListItem';
 import { changeSpan, invalidationMarkup, membership, pinButton, scannerColumns, type ScannerAlert, type ScannerColumnAlign, type ScannerColumnContext } from './scanner/columns';
 
 const moduleLabels: Record<ScannerModule, string> = { dips: 'Caídas', pumps: 'Subidas', bottoms: 'Mínimos', opportunities: 'Oportunidades', pace: 'Ritmos' };
 const alignClass: Record<ScannerColumnAlign, string> = { left: 'text-left', center: 'text-center', right: 'text-right' };
 
-export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAlerts = {}, lowColumns = [], coins, module, metrics, primaryMetric, timeframes, maxDistance, shownBottomTimeframes = timeframes, now, onSelect, sortBy, sortOrder, onSort, cards = false, showMetrics = true, onTogglePin, onClearViewFilters }: {
+export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAlerts = {}, lowColumns = [], coins, module, metrics, primaryMetric, timeframes, maxDistance, shownBottomTimeframes = timeframes, now, onSelect, sortBy, sortOrder, onSort, cards = false, showMetrics = true, onTogglePin, onClearViewFilters, freezeRows = false, setFreezeRows }: {
   unusualTable?: boolean; rangePeriod?: RangePeriod; rowAlerts?: Record<string, ScannerAlert>; lowColumns?: LowPeriod[]; coins: ProcessedCoin[]; module: ScannerModule; metrics: DropMetric[]; primaryMetric?: DropMetric; timeframes: BottomTimeframe[]; maxDistance: number; shownBottomTimeframes?: BottomTimeframe[]; now: number;
-  onSelect: (coin: ProcessedCoin) => void; sortBy: string; sortOrder: string; onSort: (field: string) => void;
-  cards?: boolean; showMetrics?: boolean; onTogglePin?: (symbol: string) => void; onClearViewFilters?: () => void;
+  onSelect: (coin: ProcessedCoin) => void; sortBy: string; sortOrder: string; onSort: (field: string, order?: 'asc' | 'desc') => void;
+  cards?: boolean; showMetrics?: boolean; onTogglePin?: (symbol: string) => void; onClearViewFilters?: () => void; freezeRows?: boolean; setFreezeRows?: (value: boolean) => void;
 }) {
   const tableRef = useRef<HTMLTableElement>(null);
   const [stickyCoinLeft, setStickyCoinLeft] = useState<number | null>(null);
@@ -52,7 +53,7 @@ export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAler
       at: snapshotAt,
     });
   };
-  const hasTable = coins.length > 0 && !(cards && module !== 'bottoms');
+  const hasTable = coins.length > 0 && !cards;
 
   useEffect(() => {
     const table = tableRef.current;
@@ -76,23 +77,31 @@ export function ScannerTable({ unusualTable = false, rangePeriod = '4h', rowAler
 
   if (!coins.length) return <AsyncState variant="empty" title="Sin coincidencias verificadas" detail="Ningún par cumple estos filtros. Revisa los filtros y la cobertura; «Solo confirmadas» oculta las que todavía esperan confirmación." actionLabel="Quitar filtros de vista" onAction={onClearViewFilters} className="rounded-2xl p-8" />;
 
-  if (cards && module !== 'bottoms') return <div className="space-y-2"><div className="flex justify-end"><button type="button" className="rounded-lg border border-cyan-700 px-3 py-1 text-xs text-cyan-200 hover:border-cyan-400" onClick={download}>Descargar .md tabla</button></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{coins.map(coin => {
-    const alert = rowAlerts[coin.symbol];
-    return <article key={coin.symbol} className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-4">
-      <div>{pinButton(coin, onTogglePin)}<button onClick={() => onSelect(coin)} className="font-bold text-amber-300">{coin.symbol} · {formatPrice(coin.lastPrice)}</button>{membership(coin)}{alert && now - alert.at < 20000 && <div role="status" data-testid="row-alert" className="mt-2 rounded border border-current p-1 text-xs font-semibold">{alert.reason}<span className="block font-normal">Visible durante 20 s</span></div>}{coin.displayMemory?.pending.length ? <div data-testid="last-reading" className="mt-1 text-xs text-amber-300" title={coin.displayMemory.pending.join(', ') + ': último cálculo válido; esperando datos nuevos. Los avisos exigen datos recientes.'}>Último cálculo · actualizando</div> : null}{coin.opportunityReasons?.map(reason => <div key={reason} className="text-xs text-violet-300">{reason}</div>)}</div>
-      {lowColumns.map(period => <div key={period}>Dist. mínimo {period}: <LowCell lows={coin.windowLows} period={period} now={now} /></div>)}
-      <DecisionBadge plan={plans.get(coin.symbol) ?? entryPlan(coin, module, timeframes, now)} />
-      <SignalTiming scope={module} symbol={coin.symbol} now={now} />
-      <LiquidityBadge volume={coin.quoteVolume24h} spread={now - (coin.bookUpdatedAt ?? 0) <= 30000 ? coin.bookSpread : undefined} />
-      <EntryWatch compact coin={coin} module={module} timeframes={timeframes} now={now} />
-      <PaceBadge pace={coin.pace} />
-      <div className="text-xs text-slate-400">Última caída inusual <LastDropCell drop={coin.lastUnusualDrop} now={now} /></div>
-      <RecentLowBadge reading={coin.recentLow} now={now} />
-      <UnusualBadge reading={coin.unusual} profile="crypto" />
-      <div className="text-xs text-slate-400">Invalidación {invalidationMarkup(coin, context)}</div>
-      {!compact && <><div className="flex flex-wrap gap-3 text-xs">{visibleMetrics.map(metric => <span key={metric}>{metricLabels[metric]} {changeSpan(coin[metricFields[metric]] as number | undefined)}</span>)}</div><SignalBadge signal={displaySignalFor(coin, now)} /><MomentumBadge reading={coin.momentum} /></>}
-    </article>;
-  })}</div></div>;
+  if (cards) {
+    const sortOptions: Array<[string, string]> = [];
+    const seenSortFields = new Set<string>();
+    const addSortOption = (field: string, label: string) => {
+      if (seenSortFields.has(field)) return;
+      seenSortFields.add(field);
+      sortOptions.push([field, label]);
+    };
+    addSortOption('tableEnteredAt', 'Orden de llegada');
+    for (const column of columns) {
+      if (!column.sortField) continue;
+      const label = column.sortAriaLabel ? column.sortAriaLabel.replace(/^Ordenar por /, '') : column.label;
+      addSortOption(column.sortField, label);
+    }
+    if (!seenSortFields.has(sortBy)) addSortOption(sortBy, `Orden actual: ${sortBy}`);
+    return <div className="min-w-0 space-y-2" data-testid="scanner-list">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-2 text-xs">
+        <button type="button" className="rounded-lg border border-cyan-700 px-3 py-1 text-xs text-cyan-200 hover:border-cyan-400" onClick={download}>Descargar .md tabla</button>
+        <label className="flex items-center gap-1">Ordenar por <select aria-label="Ordenar lista por" value={sortBy} onChange={event => { const field = event.target.value; const order = field === 'tableEnteredAt' || field === 'symbol' || field.startsWith('priceChange') ? 'asc' : 'desc'; onSort(field, order); }} className="min-h-9 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100">{sortOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <button type="button" onClick={() => onSort(sortBy, sortOrder === 'asc' ? 'desc' : 'asc')} aria-label={`Sentido del orden: ${sortOrder === 'asc' ? 'ascendente' : 'descendente'}. Cambiar sentido`} className="min-h-9 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:border-amber-300">{sortOrder === 'asc' ? '↑ Ascendente' : '↓ Descendente'}</button>
+        {setFreezeRows && <label className="flex min-h-9 items-center gap-1.5"><input type="checkbox" checked={freezeRows} onChange={event => setFreezeRows(event.target.checked)} />Fijar filas</label>}
+      </div>
+      <div className="min-w-0 space-y-2">{coins.map(coin => <ScannerListItem key={coin.symbol} coin={coin} context={context} plan={plans.get(coin.symbol) ?? entryPlan(coin, module, timeframes, now)} />)}</div>
+    </div>;
+  }
 
   const headerClass = (column: typeof columns[number]) => {
     const sticky = column.sticky && stickyCoinLeft !== null;
