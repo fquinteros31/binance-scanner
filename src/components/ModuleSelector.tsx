@@ -1,21 +1,59 @@
 import React from 'react';
-import { TrendingDown,TrendingUp,Target,Sparkles,Volume2,VolumeX,Building2,Gauge,FileText,Clock3 } from 'lucide-react';
+import { TrendingDown, TrendingUp, Target, Sparkles, Building2, Gauge, FileText, Clock3, Volume2, VolumeX } from 'lucide-react';
 import type { ScannerModule } from '../types';
+import { getScreenCapabilities, scannerDestination, type Destination } from '../navigation';
 
-export function ModuleSelector({activeModule,onChangeModule,count,alarms,onToggleAlarm,watchActive=false,onWatch,bstocksActive=false,onBstocks,reportsActive=false,onReports,marketsActive=false,onMarkets,largeCandlesActive=false,onLargeCandles}:{largeCandlesActive?:boolean;onLargeCandles?:()=>void;watchActive?:boolean;onWatch?:()=>void;bstocksActive?:boolean;onBstocks?:()=>void;reportsActive?:boolean;onReports?:()=>void;marketsActive?:boolean;onMarkets?:()=>void;activeModule:ScannerModule;onChangeModule:(m:ScannerModule)=>void;count:number;alarms:Record<ScannerModule,boolean>;onToggleAlarm:(m:ScannerModule)=>void}){
-  const modules=[
-    {id:'dips' as const,title:'Caídas',subtitle:'Retrocesos y señales de rebote',Icon:TrendingDown,color:'text-rose-300'},
-    {id:'pumps' as const,title:'Subidas',subtitle:'Bases laterales, rupturas e impulso',Icon:TrendingUp,color:'text-emerald-300'},
-    {id:'bottoms' as const,title:'Mínimos',subtitle:'Mínimos de 14 días a 12 meses',Icon:Target,color:'text-sky-300'},
-    {id:'opportunities' as const,title:'Oportunidades',subtitle:'Señales destacadas en ambos sentidos',Icon:Sparkles,color:'text-violet-300'},
-    {id:'pace' as const,title:'Ritmos',subtitle:'Movimiento del minuto y dirección',Icon:Gauge,color:'text-orange-300'},
-  ],scannerActive=!bstocksActive&&!watchActive&&!reportsActive&&!marketsActive&&!largeCandlesActive;
-  return <div className="space-y-3"><div className="grid md:grid-cols-2 xl:grid-cols-5 gap-3" role="tablist" aria-label="Módulos del escáner">
-    {modules.map(({id,title,subtitle,Icon,color})=><div key={id} className={`rounded-2xl border p-4 ${scannerActive&&activeModule===id?'border-amber-400/50 bg-slate-900 shadow-lg':'border-slate-800 bg-slate-900/40'}`}><button role="tab" aria-selected={scannerActive&&activeModule===id} onClick={()=>onChangeModule(id)} className="w-full text-left flex gap-3 items-center"><Icon className={`w-7 h-7 ${color}`}/><span className="flex-1"><strong className={`text-lg ${color}`}>{title}</strong><span className="block text-xs text-slate-400 mt-1">{subtitle}</span></span><span className="text-[10px] text-slate-400">{scannerActive&&activeModule===id?'ACTIVO':'PAUSADO'}</span></button><div className="flex justify-between items-center mt-3 text-xs text-slate-400"><span>{scannerActive&&activeModule===id?`${count} coincidencias`:'Sin escaneo ni alertas'}</span><button aria-label={`Alarma de ${title}`} aria-pressed={alarms[id]} onClick={()=>onToggleAlarm(id)} className="flex items-center gap-1 p-1">{alarms[id]?<Volume2 className="w-4 h-4"/>:<VolumeX className="w-4 h-4"/>} Alarma</button></div></div>)}
-    {onBstocks&&<div className={`rounded-2xl border p-4 ${bstocksActive?'border-cyan-400/50 bg-slate-900 shadow-lg':'border-slate-800 bg-slate-900/40'}`}><button role="tab" aria-selected={bstocksActive} onClick={onBstocks} className="w-full text-left flex gap-3 items-center"><Building2 className="w-7 h-7 text-cyan-300"/><span className="flex-1"><strong className="text-lg text-cyan-300">bStocks</strong><span className="block text-xs text-slate-400 mt-1">Acciones y ETF · todos visibles</span></span><span className="text-[10px] text-slate-400">{bstocksActive?'ACTIVO':'PAUSADO'}</span></button></div>}
-    {onWatch&&<div className={`rounded-2xl border p-4 ${watchActive?'border-emerald-400 bg-slate-900':'border-slate-800'}`}><button role="tab" aria-selected={watchActive} onClick={onWatch} className="text-left w-full"><strong className="text-lg text-emerald-300">Mi seguimiento</strong><span className="block text-xs text-slate-400 mt-1">Tus monedas · rebotes por período</span><span className="text-xs">{watchActive?'ACTIVO':'PAUSADO'}</span></button></div>}
-    {onLargeCandles&&<div className={`rounded-2xl border p-4 ${largeCandlesActive?'border-orange-400 bg-slate-900 shadow-lg':'border-slate-800 bg-slate-900/40'}`}><button role="tab" aria-selected={largeCandlesActive} onClick={onLargeCandles} className="text-left w-full flex gap-3"><TrendingUp className="w-7 h-7 text-orange-300"/><span><strong className="text-lg text-orange-300">Velas grandes</strong><span className="block text-xs text-slate-400 mt-1">Historial, frecuencia y cierre</span><span className="text-xs">{largeCandlesActive?'ACTIVO':'PAUSADO'}</span></span></button></div>}
-    {onReports&&<div className={`rounded-2xl border p-4 ${reportsActive?'border-fuchsia-400 bg-slate-900 shadow-lg':'border-slate-800 bg-slate-900/40'}`}><button role="tab" aria-selected={reportsActive} onClick={onReports} className="text-left w-full flex gap-3"><FileText className="w-7 h-7 text-fuchsia-300"/><span><strong className="text-lg text-fuchsia-300">Reportería histórica</strong><span className="block text-xs text-slate-400 mt-1">Binance Spot → archivos .md</span><span className="text-xs">{reportsActive?'ACTIVO':'PAUSADO'}</span></span></button></div>}
-    {onMarkets&&<div className={`rounded-2xl border p-4 ${marketsActive?'border-amber-400 bg-slate-900 shadow-lg':'border-slate-800 bg-slate-900/40'}`}><button role="tab" aria-selected={marketsActive} onClick={onMarkets} className="text-left w-full flex gap-3"><Clock3 className="w-7 h-7 text-amber-300"/><span><strong className="text-lg text-amber-300">Mercados abiertos</strong><span className="block text-xs text-slate-400 mt-1">Horarios y señales</span><span className="text-xs">{marketsActive?'ACTIVO':'PAUSADO'}</span></span></button></div>}
-  </div><p className="text-xs text-slate-500">Solo el módulo activo hace análisis detallado. La vigilancia global de caídas y subidas rápidas sigue activa en todas las pantallas. Reportería histórica descarga velas solo al presionar Generar reporte.</p></div>;
+type Props = {
+  destination: Destination;
+  lastScannerModule: ScannerModule;
+  onNavigate: (next: Destination) => void;
+  count: number;
+  alarms: Record<ScannerModule, boolean>;
+  onToggleAlarm: (module: ScannerModule) => void;
+};
+
+export function ModuleSelector({ destination, lastScannerModule, onNavigate, count, alarms, onToggleAlarm }: Props) {
+  const capabilities = getScreenCapabilities(destination, lastScannerModule);
+  const { activeModule, scannerActive, watchActive, bstocksActive, reportsPageActive, marketsActive, largeCandlesActive } = capabilities;
+  const modules = [
+    { id: 'dips' as const, title: 'Caídas', subtitle: 'Retrocesos y señales de rebote', Icon: TrendingDown, color: 'text-rose-300' },
+    { id: 'pumps' as const, title: 'Subidas', subtitle: 'Bases laterales, rupturas e impulso', Icon: TrendingUp, color: 'text-emerald-300' },
+    { id: 'bottoms' as const, title: 'Mínimos', subtitle: 'Mínimos de 14 días a 12 meses', Icon: Target, color: 'text-sky-300' },
+    { id: 'opportunities' as const, title: 'Oportunidades', subtitle: 'Señales destacadas en ambos sentidos', Icon: Sparkles, color: 'text-violet-300' },
+    { id: 'pace' as const, title: 'Ritmos', subtitle: 'Movimiento del minuto y dirección', Icon: Gauge, color: 'text-orange-300' },
+  ];
+  const tabProps = (selected: boolean) => ({ role: 'tab' as const, 'aria-selected': selected });
+  const card = (selected: boolean, color: string) => `rounded-xl border p-2 ${selected ? `${color} border-slate-500 bg-slate-900 shadow-lg` : 'border-slate-800 bg-slate-900/40'}`;
+  return <div className="space-y-2">
+    <div className="flex flex-wrap gap-2" role="tablist" aria-label="Módulos del escáner">
+      {modules.map(({ id, title, subtitle, Icon, color }) => {
+        const selected = scannerActive && activeModule === id;
+        return <div key={id} className={`${card(selected, 'border-amber-400/60')} flex items-center gap-1`}>
+          <button {...tabProps(selected)} onClick={() => onNavigate(scannerDestination(id))} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-left">
+            <Icon className={`w-5 h-5 shrink-0 ${color}`} />
+            <span><strong className={color}>{title}</strong><span className="sr-only"> {subtitle}</span></span>
+          </button>
+          <button aria-label={`Alarma de ${title}`} aria-pressed={alarms[id]} onClick={() => onToggleAlarm(id)} className="flex min-h-9 items-center rounded-lg p-1 text-slate-300">
+            {alarms[id] ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
+        </div>;
+      })}
+      <div className={`${card(bstocksActive, 'border-cyan-400/60')} flex items-center`}>
+        <button {...tabProps(bstocksActive)} onClick={() => onNavigate({ kind: 'bstocks' })} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-left"><Building2 className="w-5 h-5 text-cyan-300" /><strong className="text-cyan-300">bStocks</strong></button>
+      </div>
+      <div className={`${card(watchActive, 'border-emerald-400/60')} flex items-center`}>
+        <button {...tabProps(watchActive)} onClick={() => onNavigate({ kind: 'watch' })} className="flex min-h-11 items-center rounded-lg px-2 text-left"><strong className="text-emerald-300">Mi seguimiento</strong></button>
+      </div>
+      <div className={`${card(largeCandlesActive, 'border-orange-400/60')} flex items-center`}>
+        <button {...tabProps(largeCandlesActive)} onClick={() => onNavigate({ kind: 'largeCandles' })} className="flex min-h-11 items-center rounded-lg px-2 text-left"><strong className="text-orange-300">Velas grandes</strong></button>
+      </div>
+      <div className={`${card(reportsPageActive, 'border-fuchsia-400/60')} flex items-center`}>
+        <button {...tabProps(reportsPageActive)} onClick={() => onNavigate({ kind: 'reports' })} className="flex min-h-11 items-center gap-1 rounded-lg px-2 text-left"><FileText className="w-5 h-5 text-fuchsia-300" /><strong className="text-fuchsia-300">Reportería histórica</strong></button>
+      </div>
+      <div className={`${card(marketsActive, 'border-amber-400/60')} flex items-center`}>
+        <button {...tabProps(marketsActive)} onClick={() => onNavigate({ kind: 'markets' })} className="flex min-h-11 items-center gap-1 rounded-lg px-2 text-left"><Clock3 className="w-5 h-5 text-amber-300" /><strong className="text-amber-300">Mercados abiertos</strong></button>
+      </div>
+    </div>
+    <p className="text-xs text-slate-500">{scannerActive ? `${count} coincidencias en ${modules.find(module => module.id === activeModule)?.title}. ` : 'Sin escaneo detallado en esta pantalla. '}Solo el módulo activo hace análisis detallado. La vigilancia global de caídas y subidas rápidas sigue activa en todas las pantallas. Reportería histórica descarga velas solo al presionar Generar reporte.</p>
+  </div>;
 }

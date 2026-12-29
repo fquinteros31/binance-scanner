@@ -61,6 +61,7 @@ import { RapidRiseMonitor,type RapidRiseEvent } from './utils/rapidRise';
 import { RapidRisePanel,type RapidRiseConfig } from './components/RapidRisePanel';
 import { RiseBasesPanel, riseBaseVolumes } from './components/RiseBasesPanel';
 import { History, RefreshCw, Sliders, Volume2, VolumeX } from 'lucide-react';
+import { getScreenCapabilities, initialScreen, initialScannerModule, type Destination } from './navigation';
 
 function read<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? { ...fallback, ...JSON.parse(raw) } : fallback; } catch { return fallback; }
@@ -72,17 +73,18 @@ const bottomDefaults: BottomConfig = { timeframes: ['3m', '6m', '12m'], distance
 export default function App() {
   const [targetNotice, setTargetNotice] = useState<{ text: string; at: number } | null>(null);
   const [rowAlerts,setRowAlerts]=useState<Record<string,{at:number;reason:string;kind:'confirmation'|'unusual'|'movement'|'risk'}>>({});
-  const [watchActive,setWatchActive]=useState(false);
-  const [reportsPageActive,setReportsActive]=useState(false);
-  const [largeCandlesActive,setLargeCandlesActive]=useState(false);
-  const reportsActive=reportsPageActive||largeCandlesActive;
-  const [marketsActive,setMarketsActive]=useState(true);
+  const [destination, setDestination] = useState<Destination>(initialScreen);
+  const [lastScannerModule, setLastScannerModule] = useState<ScannerModule>(initialScannerModule);
+  const navigate = useCallback((next: Destination) => {
+    if (next.kind === 'scanner') setLastScannerModule(next.module);
+    setDestination(next);
+  }, []);
+  const capabilities = getScreenCapabilities(destination, lastScannerModule);
+  const { activeModule, scannerActive, scanEnabled, dataEnabled, reportsPageActive, largeCandlesActive, reportsActive, marketsActive, watchActive, bstocksActive } = capabilities;
   const [rangeSelection,setRangeSelection]=useState<RangeSelection>(()=>({version:2,date:chileDate(Date.now()),start:'09:30',end:'16:00',revision:0}));
   const [watchSymbols,setWatchSymbols]=useState<string[]>(()=>{try{const v=JSON.parse(localStorage.getItem('scanner_watch_symbols')??'null');return Array.isArray(v)?v.filter(s=>typeof s==='string'&&/^[A-Z0-9]+USDT$/.test(s)):['BTCUSDT','ETHUSDT','SOLUSDT'];}catch{return ['BTCUSDT','ETHUSDT','SOLUSDT'];}});
   useEffect(()=>{try{localStorage.setItem('scanner_watch_symbols',JSON.stringify(watchSymbols));}catch{}},[watchSymbols]);
-  const [bstocksActive, setBstocksActive] = useState(false);
-  const [activeModule, setActiveModule] = useState<ScannerModule>('dips');
-  const cryptoOnlyScreen=largeCandlesActive||(!bstocksActive&&!watchActive&&!reportsPageActive&&!marketsActive&&cryptoOnlyModule(activeModule));
+  const cryptoOnlyScreen = largeCandlesActive || (scannerActive && cryptoOnlyModule(activeModule));
   const [filter, setFilter] = useState<FilterConfig>(() => {
     const saved = read('binance_scanner_filters', defaults);
     return { ...saved, sortBy: ['manualTarget','firstDetectedAt','paceNet','momentum'].includes(saved.sortBy) ? 'tableEnteredAt' : saved.sortBy, market: 'Global', quoteAsset: 'USDT', minDropPercent: Number.isFinite(saved.minDropPercent) && saved.minDropPercent < 0 ? saved.minDropPercent : -5, minVolumeUSDT: Number.isFinite(saved.minVolumeUSDT) && saved.minVolumeUSDT >= 0 ? saved.minVolumeUSDT : 500_000, selectedMetrics: Array.isArray(saved.selectedMetrics) && saved.selectedMetrics.some(m => m in metricFields) ? saved.selectedMetrics.filter(m => m in metricFields) : ['24hChange'] };
@@ -170,13 +172,13 @@ export default function App() {
     try { localStorage.setItem('binance_scanner_rise_bases_v1', JSON.stringify({ minVolume: riseBaseMinVolume })); } catch {}
   }, [riseBaseMinVolume]);
   const visibleMetrics = columns.periods[activeModule];
-  const needsLong = activeModule === 'bottoms' || lowColumns.some(p=>['2d','4d','7d','14d','30d','2m','3m','6m'].includes(p)) || (activeModule === 'bottoms' && visibleMetrics.some(m => ['4dChange','7dChange','14dChange'].includes(m)));
+  const needsLong = activeModule === 'bottoms' || lowColumns.some(p=>['2d','4d','7d','14d','30d','2m','3m','6m'].includes(p));
   const scanMinVolume = activeModule === 'pumps' ? Math.min(filter.minVolumeUSDT, riseBaseMinVolume) : filter.minVolumeUSDT;
-  const market = useMarketScanner(activeModule, scanMinVolume, search, activePins, needsLong, !bstocksActive && !watchActive && !reportsActive && !marketsActive, !reportsActive && !marketsActive);
+  const market = useMarketScanner(activeModule, scanMinVolume, search, activePins, needsLong, scanEnabled, dataEnabled);
   const bstockSymbols=market.stockSymbols;
   const watchedBStocks=useMemo(()=>watchSymbols.filter(s=>bstockSymbols.has(s)),[watchSymbols,bstockSymbols]);
   const watchedCrypto=useMemo(()=>watchSymbols.filter(s=>!bstockSymbols.has(s)),[watchSymbols,bstockSymbols]);
-  useEffect(() => { setSelected(null); setNotice(null); setPointerInside(false); setKeyboardInside(false); setTouchUntil(0); stopAlertSounds(); }, [bstocksActive, watchActive,reportsActive,marketsActive]);
+  useEffect(() => { setSelected(null); setNotice(null); setPointerInside(false); setKeyboardInside(false); setTouchUntil(0); stopAlertSounds(); }, [destination.kind]);
   const visualMarket = useDisplayMemory(market.coins, activeModule, bottom.timeframes, market.now);
   const metrics = activeModule === 'dips' ? filter.selectedMetrics : activeModule === 'pumps' ? pump.metrics : [];
   const selectedSort = activeModule === 'pace'?paceModule:activeModule === 'opportunities' ? opportunity : activeModule === 'dips' ? filter : activeModule === 'pumps' ? pump : bottom;
@@ -444,12 +446,12 @@ export default function App() {
   },[watchRows,market.coins,market.now,activeModule,bottom.timeframes,bstocksActive,watchActive,reportsActive,marketsActive,riskAlarm,weaknessAlerts]);
 
   useEffect(() => {
-    if (bstocksActive || watchActive || reportsActive || marketsActive) {
+    if (destination.kind !== 'scanner') {
       confirmationTracker.current = new ConfirmationAlerts();
       unusualTracker.current = new UnusualAlerts();
       movementTracker.current = new MovementAlerts();
     }
-  }, [bstocksActive, watchActive,reportsActive,marketsActive]);
+  }, [destination.kind]);
   useEffect(() => {
     if (bstocksActive || watchActive || reportsActive || marketsActive) return;
     // The display clock ticks once per second; a just-received price may be
@@ -527,7 +529,7 @@ export default function App() {
             <PerformancePanel /><button className={button} onClick={() => setHistoryOpen(true)} aria-label="Historial de alertas"><History size={16} /></button><button className={button} onClick={() => setPlannerOpen(true)}>Simulador</button></div></header>
     <main className="min-w-0 px-3 sm:px-6 lg:px-8 py-5 space-y-4">
       <MarketOverview />
-      <ModuleSelector largeCandlesActive={largeCandlesActive} onLargeCandles={()=>{setMarketsActive(false);setReportsActive(false);setWatchActive(false);setBstocksActive(false);setLargeCandlesActive(true);}} marketsActive={marketsActive} onMarkets={()=>{setLargeCandlesActive(false);setReportsActive(false);setWatchActive(false);setBstocksActive(false);setMarketsActive(true);}} reportsActive={reportsPageActive} onReports={()=>{setLargeCandlesActive(false);setMarketsActive(false);setWatchActive(false);setBstocksActive(false);setReportsActive(true);}} activeModule={activeModule} watchActive={watchActive} onWatch={()=>{setLargeCandlesActive(false);setMarketsActive(false);setReportsActive(false);setBstocksActive(false);setWatchActive(true);}} onChangeModule={m => {setLargeCandlesActive(false);setMarketsActive(false);setReportsActive(false);setWatchActive(false);setBstocksActive(false);setActiveModule(m);}} count={matches.length} alarms={alarms} onToggleAlarm={toggleAlarm} bstocksActive={bstocksActive} onBstocks={()=>{setLargeCandlesActive(false);setMarketsActive(false);setReportsActive(false);setWatchActive(false);setBstocksActive(true);}} />
+      <ModuleSelector destination={destination} lastScannerModule={lastScannerModule} onNavigate={navigate} count={matches.length} alarms={alarms} onToggleAlarm={toggleAlarm} />
       <RapidDropPanel kind="crypto" config={rapidDropSettings.crypto} onChange={(field,value)=>changeRapidDropSetting('crypto',field,value)} onToggle={enabled=>toggleRapidDrop('crypto',enabled)} events={rapidDrops.filter(event=>event.group==='crypto')} now={rapidNow}/>
       {!cryptoOnlyScreen&&<RapidDropPanel kind="bstocks" config={rapidDropSettings.bstocks} onChange={(field,value)=>changeRapidDropSetting('bstocks',field,value)} onToggle={enabled=>toggleRapidDrop('bstocks',enabled)} events={rapidDrops.filter(event=>event.group==='bstocks')} now={rapidNow}/>}
       {marketsActive&&<LowBreakPanel active={marketsActive} symbols={bstockSymbols} onAlert={event=>{
