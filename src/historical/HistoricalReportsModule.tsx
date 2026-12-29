@@ -1,4 +1,4 @@
-import { useEffect,useRef,useState } from 'react';
+import { useEffect,useLayoutEffect,useRef,useState } from 'react';
 import { exposedReportTypes, historicalReportVariants, buildReportSummary, batchDiagnostic, orderBatchJobs, batchJobHasError } from './reportSummary';
 import { fetchCatalog,initialCatalog } from '../bstocks/catalog';
 import { reportStorage,reportDownloadUrl,ReportStorageError } from './storageClient';
@@ -28,37 +28,54 @@ export function HistoricalReportsModule({active}:{active:boolean}){
   const [diagnosticNotice,setDiagnosticNotice]=useState('');
   const closeConfirm=()=>{setConfirmOpen(false);pendingSymbols.current=null;pendingBatchId.current=null;requestAnimationFrame(()=>generateRef.current?.focus());};
   useEffect(()=>{if(!active)return;const c=new AbortController();fetchCatalog(c.signal).then(setCatalog).catch(()=>{});return()=>c.abort();},[active]);
-  useEffect(()=>{
+  const bootRef=useRef<{key:string;controller:AbortController;promise:Promise<ReportStorageSnapshot>}|null>(null),pollToken=useRef(0);
+  useLayoutEffect(()=>{
     if(!active)return;
-    const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,cancelled=false;
+    const key=`${active}:${retry}`,token=++pollToken.current;
+    let controller:AbortController,timer:ReturnType<typeof setTimeout>|undefined,cancelled=false;
+    const shared=bootRef.current;
+    if(shared&&shared.key===key&&!shared.controller.signal.aborted)controller=shared.controller;
+    else{
+      if(shared)shared.controller.abort();
+      controller=new AbortController();
+      const promise=reportStorage('',undefined,controller.signal),record={key,controller,promise};
+      bootRef.current=record;
+      const clear=()=>{if(bootRef.current===record)bootRef.current=null;};
+      promise.then(clear,clear);
+    }
+    const initialPromise=bootRef.current?.controller===controller?bootRef.current.promise:undefined;
     const hidden=()=>typeof document!=='undefined'&&document.visibilityState==='hidden';
     const clearTimer=()=>{if(timer!==undefined){clearTimeout(timer);timer=undefined;}};
     const schedule=(delay:number)=>{
       clearTimer();
-      if(controller.signal.aborted||hidden())return;
+      if(cancelled||controller.signal.aborted||hidden())return;
       timer=setTimeout(()=>{timer=undefined;void poll();},delay);
     };
-    const poll=async()=>{
-      if(controller.signal.aborted||hidden())return;
+    const poll=async(first?:Promise<ReportStorageSnapshot>)=>{
+      if(cancelled||controller.signal.aborted||hidden())return;
       if(mutation.current){schedule(1000);return;}
       let delay=30000;
       try{
-        const request=++sequence.current,next=await reportStorage('',undefined,controller.signal);
-        if(controller.signal.aborted||request!==sequence.current)return;
+        const request=++sequence.current,next=await (first??reportStorage('',undefined,controller.signal));
+        if(cancelled||controller.signal.aborted||request!==sequence.current)return;
         setSnapshot(next);setLoadError('');
         if(!restored.current){restored.current=true;if(next.batch&&!userEdited.current){setConfig(currentReportConfig(next.batch.config));setSymbols(next.batch.config.symbols.join(', '));}}
         delay=next.batch?.state==='running'?1500:30000;
       }catch(cause){
-        if(!controller.signal.aborted){setLoadError(cause instanceof Error?cause.message:'No se pudo leer la carpeta de reportes');delay=30000;}
-      }finally{if(!controller.signal.aborted)schedule(delay);}
+        if(!cancelled&&!controller.signal.aborted){setLoadError(cause instanceof Error?cause.message:'No se pudo leer la carpeta de reportes');delay=30000;}
+      }finally{if(!cancelled&&!controller.signal.aborted)schedule(delay);}
     };
     const onVisibility=()=>{
-      if(hidden()){clearTimer();controller.abort();}
+      if(hidden()){clearTimer();controller.abort();if(bootRef.current?.controller===controller)bootRef.current=null;}
       else setRetry(value=>value+1);
     };
     document.addEventListener('visibilitychange',onVisibility);
-    if(!hidden())queueMicrotask(()=>{if(!cancelled&&!controller.signal.aborted)void poll();});
-    return()=>{cancelled=true;controller.abort();clearTimer();document.removeEventListener('visibilitychange',onVisibility);};
+    if(!hidden())void poll(initialPromise);
+    return()=>{
+      cancelled=true;clearTimer();document.removeEventListener('visibilitychange',onVisibility);
+      // StrictMode vuelve a montar el efecto en el mismo tick: setup2 reutiliza la primera petición; solo se aborta si nadie la reemplaza.
+      setTimeout(()=>{if(pollToken.current===token){controller.abort();if(bootRef.current?.controller===controller)bootRef.current=null;}},0);
+    };
   },[active,retry]);
   useEffect(()=>{
     if(!confirmOpen)return;
