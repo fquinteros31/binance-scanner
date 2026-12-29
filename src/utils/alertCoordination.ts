@@ -2,7 +2,8 @@ import type { AlertHistoryInput } from './alertHistory';
 import type { AlertEvent } from './alertPolicy';
 
 export const AUDIO_CLAIMS_KEY = 'binance_scanner_audio_claims_v1';
-export const AUDIO_CLAIM_WINDOW_MS = 10_000;
+// Ventana amplia para absorber relojes/entrega desfasados entre pestañas; el precio y los motivos separan episodios nuevos.
+export const AUDIO_CLAIM_WINDOW_MS = 300_000;
 export const ALERT_HISTORY_BUCKET_MS = 60_000;
 export type AudioClaim = { duplicate: boolean; coordinated: boolean };
 
@@ -27,12 +28,13 @@ function hash(text: string): string {
 }
 
 // Identidad estable entre pestañas: no usa el instante local de detección ni el orden de llegada.
-// Incluye familia, módulo, símbolo, episodio y códigos de motivos para no confundir candidatos distintos del mismo símbolo.
+// Incluye familia, módulo, símbolo, episodio, códigos de motivos y precio para separar un episodio nuevo del anterior.
 export function alertDeliveryId(event: AlertEvent, request: AlertIdentityRequest = {}): string {
   const items = histories(request).map(input => [
     input.source, input.module ?? '', input.kind ?? '', input.symbol.toUpperCase(), input.episode ?? '',
     [...new Set(input.reasons.map(reason => reason.code))].sort().join(','),
-    (input.unusualWindows ?? []).map(window => `${window.period}:${window.direction}`).sort().join(','),
+    (input.unusualWindows ?? []).map(window => `${window.period}:${window.direction}:${Number.isFinite(window.change) ? window.change.toFixed(2) : ''}`).sort().join(','),
+    typeof input.priceAtTrigger === 'number' && Number.isFinite(input.priceAtTrigger) ? Math.round(input.priceAtTrigger * 1e8) : '',
   ].join('~')).sort();
   const payload = JSON.stringify({
     family: event.family, kind: event.kind ?? '', module: event.module ?? '', symbol: event.symbol?.toUpperCase() ?? '',

@@ -3,6 +3,8 @@ import type { AlertDelivery } from './alertPolicy';
 import type { UnusualWindow } from './unusual';
 
 export const ALERT_HISTORY_LIMIT = 100;
+// Dos pestañas pueden detectar el mismo episodio en segundos distintos (incluso a ambos lados de un minuto).
+export const ALERT_EPISODE_WINDOW_MS = 60_000;
 
 export type AlertHistoryInput = {
   id?: string;
@@ -181,17 +183,53 @@ export function appendAlertHistory(existing: readonly AlertTrigger[], incoming: 
   return { history: [...keptAdded, ...existing].slice(0, limit), added: keptAdded };
 }
 
-// Fusión entre pestañas: conserva lo local y lo remoto sin duplicar por ID estable ni por clave de episodio/instante.
-export function mergeAlertHistory(local: readonly AlertTrigger[], remote: readonly AlertTrigger[], limit = ALERT_HISTORY_LIMIT) {
-  const ordered = [...local, ...remote].sort((a, b) => b.observedAt - a.observedAt || b.timestamp - a.timestamp);
-  const ids = new Set<string>(), keys = new Set<string>(), history: AlertTrigger[] = [];
+function alertEpisodeSignature(alert: Pick<AlertTrigger, 'source' | 'module' | 'kind' | 'symbol' | 'episode' | 'reasons' | 'unusualWindows' | 'priceAtTrigger' | 'movementRange'>): string {
+  const price = Number.isFinite(alert.priceAtTrigger) ? Math.round(alert.priceAtTrigger * 1e8) : '';
+  const range = typeof alert.movementRange === 'number' && Number.isFinite(alert.movementRange) ? alert.movementRange.toFixed(2) : '';
+  return JSON.stringify([
+    alert.source, alert.module ?? '', alert.kind ?? '', alert.symbol.toUpperCase(), alert.episode ?? '',
+    [...new Set(alert.reasons.map(reason => reason.code))].sort().join(','),
+    (alert.unusualWindows ?? []).map(window => `${window.period}:${window.direction}:${Number.isFinite(window.change) ? window.change.toFixed(2) : ''}`).sort().join(','),
+    price, range,
+  ]);
+}
+
+function alertDeliveryRank(alert: AlertTrigger): number {
+  const delivery = alert.delivery;
+  if (!delivery) return 0;
+  const live = Number(delivery.channels.audio) + Number(delivery.channels.notification) + Number(delivery.channels.vibration);
+  return (delivery.status === 'delivered' ? 10 : 0) + live * 2 + Number(Boolean(delivery.channels.visual));
+}
+
+// El mismo episodio detectado en otra pestaña puede tener otro ID si su reloj local cruza un límite de minuto.
+// Además del ID/clave exactos, se colapsan copias con la misma firma estable dentro de una ventana corta,
+// prefiriendo la entrega que realmente emitió audio/notificación/vibración.
+function dedupeAlertHistory(items: readonly AlertTrigger[], limit: number, newestFirst: boolean) {
+  const ordered = newestFirst
+    ? [...items].sort((a, b) => b.observedAt - a.observedAt || b.timestamp - a.timestamp)
+    : [...items];
+  const ids = new Set<string>(), keys = new Set<string>(), signatures: string[] = [], history: AlertTrigger[] = [];
   for (const item of ordered) {
     const key = alertDedupeKey(item);
     if (ids.has(item.id) || keys.has(key)) continue;
-    ids.add(item.id); keys.add(key); history.push(item);
+    const signature = alertEpisodeSignature(item);
+    const duplicate = history.findIndex((existing, index) =>
+      signatures[index] === signature && Math.abs(existing.observedAt - item.observedAt) <= ALERT_EPISODE_WINDOW_MS);
+    if (duplicate >= 0) {
+      if (alertDeliveryRank(item) > alertDeliveryRank(history[duplicate])) {
+        ids.add(item.id); keys.add(key); history[duplicate] = item; signatures[duplicate] = signature;
+      }
+      continue;
+    }
+    ids.add(item.id); keys.add(key); history.push(item); signatures.push(signature);
     if (history.length >= limit) break;
   }
   return history;
+}
+
+// Fusión entre pestañas: conserva lo local y lo remoto sin duplicar por ID estable, episodio/instante ni episodio reciente.
+export function mergeAlertHistory(local: readonly AlertTrigger[], remote: readonly AlertTrigger[], limit = ALERT_HISTORY_LIMIT) {
+  return dedupeAlertHistory([...local, ...remote], limit, true);
 }
 
 function normalizeReasons(value: unknown): AlertReason[] | undefined {
@@ -290,19 +328,12 @@ function normalizeStoredAlert(value: unknown, index: number): AlertTrigger | und
 
 export function parseAlertHistory(value: unknown): AlertTrigger[] {
   if (!Array.isArray(value)) return [];
-  const result: AlertTrigger[] = [];
-  const ids = new Set<string>();
-  const keys = new Set<string>();
-  for (let index = 0; index < value.length && result.length < ALERT_HISTORY_LIMIT; index++) {
+  const normalized: AlertTrigger[] = [];
+  for (let index = 0; index < value.length && normalized.length < ALERT_HISTORY_LIMIT * 2; index++) {
     const alert = normalizeStoredAlert(value[index], index);
-    if (!alert) continue;
-    const key = alertDedupeKey(alert);
-    if (ids.has(alert.id) || keys.has(key)) continue;
-    ids.add(alert.id);
-    keys.add(key);
-    result.push(alert);
+    if (alert) normalized.push(alert);
   }
-  return result;
+  return dedupeAlertHistory(normalized, ALERT_HISTORY_LIMIT, false);
 }
 
 export function alertReasonOptions(alerts: readonly AlertTrigger[]): AlertReason[] {
