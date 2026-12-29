@@ -15,6 +15,7 @@ test('I04: un error de API en reportería se limpia al recuperar la consulta',as
   await expect(section.getByRole('alert').filter({hasText:'Servicio de reportes simulado no disponible'})).toBeVisible();
   failing=false;
   const started=Date.now();
+  await section.getByRole('button',{name:'Volver a comprobar',exact:true}).click();
   await expect.poll(()=>section.getByRole('alert').filter({hasText:'Servicio de reportes simulado no disponible'}).count(),{timeout:10000}).toBe(0);
   await expect(section.getByRole('button',{name:'Generar reporte',exact:true})).toBeEnabled();
   expect(Date.now()-started).toBeLessThan(10000);

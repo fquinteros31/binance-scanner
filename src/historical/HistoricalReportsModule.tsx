@@ -17,7 +17,6 @@ const button='rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm 
 const formatBytes=(bytes:number)=>bytes>=1048576?`${(bytes/1048576).toFixed(2)} MiB`:`${(bytes/1024).toFixed(1)} KiB`;
 export function HistoricalReportsModule({active}:{active:boolean}){
   const today=chileDate(Date.now()),[catalog,setCatalog]=useState(initialCatalog),[snapshot,setSnapshot]=useState<ReportStorageSnapshot|null>(null),[error,setError]=useState(''),[loadError,setLoadError]=useState(''),[starting,setStarting]=useState(false),[cancelling,setCancelling]=useState(false),[confirmOpen,setConfirmOpen]=useState(false),mutation=useRef(false),sequence=useRef(0),restored=useRef(false),backRef=useRef<HTMLButtonElement>(null),generateRef=useRef<HTMLButtonElement>(null),pendingSymbols=useRef<string[]|null>(null),pendingBatchId=useRef<string|null>(null),userEdited=useRef(false);
-  const visibleError=error||loadError;
   const batch=snapshot?.batch,running=starting||batch?.state==='running',progress=batch?.progress??{done:0,total:0,message:''};
   const saved=batch?.jobs.filter(job=>job.state==='saved'&&job.file)??[];
   const savedBytes=saved.reduce((total,job)=>total+(job.file?.bytes??0),0);
@@ -31,16 +30,35 @@ export function HistoricalReportsModule({active}:{active:boolean}){
   useEffect(()=>{if(!active)return;const c=new AbortController();fetchCatalog(c.signal).then(setCatalog).catch(()=>{});return()=>c.abort();},[active]);
   useEffect(()=>{
     if(!active)return;
-    const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
-    const poll=async()=>{try{
-      if(mutation.current)return;
-      const request=++sequence.current,next=await reportStorage('',undefined,controller.signal);
-      if(controller.signal.aborted||request!==sequence.current)return;
-      setSnapshot(next);setLoadError('');
-      if(!restored.current){restored.current=true;if(next.batch&&!userEdited.current){setConfig(currentReportConfig(next.batch.config));setSymbols(next.batch.config.symbols.join(', '));}}
-    }catch(cause){if(!controller.signal.aborted)setLoadError(cause instanceof Error?cause.message:'No se pudo leer la carpeta de reportes');}
-    finally{if(!controller.signal.aborted)timer=setTimeout(poll,1500);}};
-    void poll();return()=>{controller.abort();clearTimeout(timer);};
+    const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,cancelled=false;
+    const hidden=()=>typeof document!=='undefined'&&document.visibilityState==='hidden';
+    const clearTimer=()=>{if(timer!==undefined){clearTimeout(timer);timer=undefined;}};
+    const schedule=(delay:number)=>{
+      clearTimer();
+      if(controller.signal.aborted||hidden())return;
+      timer=setTimeout(()=>{timer=undefined;void poll();},delay);
+    };
+    const poll=async()=>{
+      if(controller.signal.aborted||hidden())return;
+      if(mutation.current){schedule(1000);return;}
+      let delay=30000;
+      try{
+        const request=++sequence.current,next=await reportStorage('',undefined,controller.signal);
+        if(controller.signal.aborted||request!==sequence.current)return;
+        setSnapshot(next);setLoadError('');
+        if(!restored.current){restored.current=true;if(next.batch&&!userEdited.current){setConfig(currentReportConfig(next.batch.config));setSymbols(next.batch.config.symbols.join(', '));}}
+        delay=next.batch?.state==='running'?1500:30000;
+      }catch(cause){
+        if(!controller.signal.aborted){setLoadError(cause instanceof Error?cause.message:'No se pudo leer la carpeta de reportes');delay=30000;}
+      }finally{if(!controller.signal.aborted)schedule(delay);}
+    };
+    const onVisibility=()=>{
+      if(hidden()){clearTimer();controller.abort();}
+      else setRetry(value=>value+1);
+    };
+    document.addEventListener('visibilitychange',onVisibility);
+    if(!hidden())queueMicrotask(()=>{if(!cancelled&&!controller.signal.aborted)void poll();});
+    return()=>{cancelled=true;controller.abort();clearTimer();document.removeEventListener('visibilitychange',onVisibility);};
   },[active,retry]);
   useEffect(()=>{
     if(!confirmOpen)return;
@@ -62,12 +80,12 @@ export function HistoricalReportsModule({active}:{active:boolean}){
     return parsed;
   };
   const refreshAfterConflict=async()=>{
-    try{const request=++sequence.current,next=await reportStorage('',undefined);if(request===sequence.current)setSnapshot(next);}catch{/* El error original sigue visible. */}
+    try{const request=++sequence.current,next=await reportStorage('',undefined);if(request===sequence.current){setSnapshot(next);setLoadError('');}}catch{/* El error original sigue visible. */}
   };
   const startGeneration=async(parsedSymbols:string[],expectedBatchId:string|null)=>{
     if(mutation.current)return;
     mutation.current=true;++sequence.current;setStarting(true);
-    try{setSnapshot(await reportStorage('start',{config:{...config,symbols:parsedSymbols},catalog,expectedBatchId}));restored.current=true;}
+    try{setSnapshot(await reportStorage('start',{config:{...config,symbols:parsedSymbols},catalog,expectedBatchId}));restored.current=true;setLoadError('');}
     catch(cause){
       if(cause instanceof ReportStorageError&&cause.status===409)await refreshAfterConflict();
       setError(cause instanceof Error?cause.message:'No se pudo iniciar la generación');
@@ -89,7 +107,7 @@ export function HistoricalReportsModule({active}:{active:boolean}){
   const cancel=async()=>{
     if(mutation.current||!batch)return;
     mutation.current=true;++sequence.current;setCancelling(true);setError('');
-    try{setSnapshot(await reportStorage('cancel',{batchId:batch.id}));}
+    try{setSnapshot(await reportStorage('cancel',{batchId:batch.id}));setLoadError('');}
     catch(cause){if(cause instanceof ReportStorageError&&cause.status===409)await refreshAfterConflict();setError(cause instanceof Error?cause.message:'No se pudo cancelar el lote');}
     finally{mutation.current=false;setCancelling(false);}
   };
@@ -155,11 +173,15 @@ export function HistoricalReportsModule({active}:{active:boolean}){
         <p data-testid="report-summary-details">{summary.details}</p>
         {summary.explanation&&<p data-testid="report-summary-separation" className="text-amber-300">{summary.explanation}</p>}
       </div>
-      <button ref={generateRef} type="button" className={`${button} border-cyan-500 text-cyan-200`} disabled={running||cancelling||starting||snapshot===null} title={snapshot===null?'Esperando leer el estado de la carpeta de reportes':undefined} onClick={requestGenerate}>{running?'Generando reporte...':'Generar reporte'}</button>
-      {batch?.state==='running'&&<button type="button" className={button} disabled={cancelling||starting} onClick={cancel}>{cancelling?'Cancelando...':'Cancelar'}</button>}
+      <div className="flex flex-wrap gap-2">
+        <button ref={generateRef} type="button" className={`${button} border-cyan-500 text-cyan-200`} disabled={running||cancelling||starting||snapshot===null} title={snapshot===null?'Esperando leer el estado de la carpeta de reportes':undefined} onClick={requestGenerate}>{running?'Generando reporte...':'Generar reporte'}</button>
+        {batch?.state==='running'&&<button type="button" className={button} disabled={cancelling||starting} onClick={cancel}>{cancelling?'Cancelando...':'Cancelar'}</button>}
+        <button type="button" className={button} disabled={starting||cancelling} onClick={()=>setRetry(value=>value+1)}>Actualizar estado</button>
+      </div>
       <div role="status" className="text-sm text-slate-300">{starting?'Preparando lote...':progress.message}{progressDetail&&` · ${progressDetail}`}</div>
       {progress.total>0&&<progress className="w-full" max={progress.total} value={progress.done}/>}
-      {visibleError&&(visibleError.includes('requiere iniciar')||visibleError.includes('Failed to fetch')||visibleError.includes('No se pudo leer la carpeta')||visibleError.includes('NetworkError')?<AsyncState variant="storage" compact detail={visibleError} onAction={()=>setRetry(value=>value+1)}/>:<p role="alert" className="text-rose-300">{visibleError}</p>)}
+      {loadError&&<AsyncState variant="storage" compact detail={loadError} actionLabel="Volver a comprobar" onAction={()=>setRetry(value=>value+1)}/>}
+      {error&&<p role="alert" className="text-rose-300">{error}</p>}
       {batch?.error&&<p className="text-amber-300">{batch.error}</p>}
     </div>
     {!!batch?.jobs.length&&<div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4" aria-label="Estado de los reportes" data-testid="report-batch">

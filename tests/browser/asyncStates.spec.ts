@@ -77,8 +77,8 @@ test('E10: almacenamiento local ausente muestra estado con acción de comprobaci
   await openModule(page, 'Reportería histórica');
   const storage = page.locator('[role="alert"]').filter({ hasText: 'El servidor local de reportes no está disponible' });
   await expect(storage).toBeVisible({ timeout: 20_000 });
-  await expect(storage).toContainText('requiere iniciar esta aplicación');
-  await storage.getByRole('button', { name: 'Ver instrucciones y comprobar de nuevo', exact: true }).click();
+  await expect(storage).toContainText('Guardar en carpeta requiere el servidor local');
+  await storage.getByRole('button', { name: 'Volver a comprobar', exact: true }).click();
   await expect(storage).toBeVisible();
 });
 

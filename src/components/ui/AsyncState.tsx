@@ -26,7 +26,7 @@ const defaults: Record<AsyncStateVariant, { title: string; detail?: string; acti
   'no-coverage': { title: 'Faltan 3 velas para calcular el mínimo', detail: 'Revisa el período y vuelve a consultar cuando haya historial completo.', action: 'Ver período y volver a consultar' },
   stale: { title: 'Última lectura válida hace 2 min', detail: 'Los datos vencidos no generan alertas. Muestra la fecha y vuelve a intentar.', action: 'Mostrar fecha y reintentar' },
   limited: { title: 'Reintento disponible en 01:12', detail: 'La pausa rige solo esta pestaña y no repite anuncios cada segundo.' },
-  storage: { title: 'El servidor local de reportes no está disponible', detail: 'Inicia la aplicación con npm run dev, npm start o npm run preview y comprueba de nuevo.', action: 'Ver instrucciones y comprobar de nuevo' },
+  storage: { title: 'El servidor local de reportes no está disponible', detail: 'Inicia la aplicación con npm run dev, npm start o npm run preview y comprueba de nuevo.', action: 'Volver a comprobar' },
 };
 
 const icons: Record<AsyncStateVariant, React.ComponentType<{ className?: string }>> = {

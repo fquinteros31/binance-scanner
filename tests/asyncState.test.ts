@@ -37,7 +37,7 @@ test('E10: AsyncState cubre las variantes de la tabla y anuncia sólo cambios re
   const storage = render({ variant: 'storage', onAction: () => {} });
   assert.match(storage, /role="alert"/);
   assert.match(storage, /El servidor local de reportes no está disponible/);
-  assert.match(storage, /Ver instrucciones y comprobar de nuevo/);
+  assert.match(storage, /Volver a comprobar/);
 
   const custom = render({ variant: 'stale', title: 'Título propio', detail: 'Detalle', onAction: () => {}, actionLabel: 'Reintentar' });
   assert.match(custom, /Título propio/);

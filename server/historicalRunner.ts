@@ -60,6 +60,7 @@ export async function runReportBatch(directory: string, byteLimit = historicalFi
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined, queue = Promise.resolve();
   const persist = () => {
+    if (timer) { clearTimeout(timer); timer = undefined; }
     refreshProgress();
     batch.updatedAt = Date.now();
     const snapshot = JSON.parse(JSON.stringify(batch));
@@ -182,7 +183,7 @@ export async function runReportBatch(directory: string, byteLimit = historicalFi
               const unit = work.get(`${planned.id}:${symbol}`); if (unit && unit.state !== 'omitted') unit.state = 'processed';
             }
             batch.progress.message = `${symbol} · ${state === 'running' ? 'consultando y generando' : 'contenido procesado'}`;
-            refreshProgress(); await persist();
+            refreshProgress(); update();
           },
           progress: message => { batch.progress.message = message; update(); },
         });

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Catalog } from '../src/bstocks/catalog';
 import type { PersistentReportJob } from '../src/historical/reporter';
-import type { StoredReportBatch } from '../src/historical/storageTypes';
+import type { StoredReportBatch, StoredReportJob } from '../src/historical/storageTypes';
 import type { HistoricalConfig } from '../src/historical/types';
 
 export type BatchDocument=StoredReportBatch&{catalog:Catalog;plan:PersistentReportJob[]};
@@ -107,11 +107,14 @@ export class HistoricalStore{
     if(batch.jobs.every(job=>job.state==='saved'&&!job.generationPending)){batch.state='completed';batch.error=undefined;batch.progress.message='Archivos guardados recuperados correctamente';}
     await atomicJson(path.join(this.directory,'estado.json'),batch);return batch;
   }
-  async file(jobId:string){
-    const batch=await this.read(),job=batch?.jobs.find(j=>j.id===jobId);
-    if(job?.state!=='saved'||!job.file||path.basename(job.file.name)!==job.file.name||!job.file.name.endsWith('.md'))throw new Error('El archivo no está guardado');
+  async resolveSavedFile(batch:BatchDocument|null|undefined,job:StoredReportJob|undefined){
+    if(!batch||!job||!batch.jobs.includes(job)||job.state!=='saved'||!job.file||path.basename(job.file.name)!==job.file.name||!job.file.name.endsWith('.md'))throw new Error('El archivo no está guardado');
     const file=path.join(this.directory,job.file.name),info=await lstat(file);
     if(info.isSymbolicLink()||!info.isFile()||info.size!==job.file.bytes)throw new Error('El archivo guardado no está disponible o cambió de tamaño');
     return {file,metadata:job.file};
+  }
+  async file(jobId:string){
+    const batch=await this.read();
+    return this.resolveSavedFile(batch,batch?.jobs.find(j=>j.id===jobId));
   }
 }

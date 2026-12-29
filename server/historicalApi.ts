@@ -155,12 +155,12 @@ export function createHistoricalApi(root:string,launch:Launch=launchWorker(root)
       try{
         const batch=await store.read();if(!batch||url.searchParams.get('batch')!==batch.id){json(response,409,{error:'El lote cambió; actualiza la lista de reportes',code:'conflict'});return;}
         if(isZip){
-          const files=[];for(const job of batch.jobs.filter(j=>j.state==='saved')){const saved=await store.file(job.id);files.push({...saved,name:saved.metadata.name,bytes:saved.metadata.bytes});}
+          const files=[];for(const job of batch.jobs.filter(j=>j.state==='saved')){const saved=await store.resolveSavedFile(batch,job);files.push({...saved,name:saved.metadata.name,bytes:saved.metadata.bytes});}
           if(!files.length)throw new HttpError(404,'No hay archivos guardados para descargar','not_found');
           response.setHeader('Content-Type','application/zip');response.setHeader('Content-Disposition',`attachment; filename="reportes_historicos_${batch.createdAt}.zip"`);
           await streamReportZip(response,files);
         }else{
-          const saved=await store.file(jobId!);
+          const saved=await store.resolveSavedFile(batch,batch.jobs.find(j=>j.id===jobId));
           response.setHeader('Content-Type','text/markdown; charset=utf-8');response.setHeader('Content-Length',saved.metadata.bytes);response.setHeader('Content-Disposition',`attachment; filename="${saved.metadata.name}"`);
           await pipeline(createReadStream(saved.file),response);
         }
