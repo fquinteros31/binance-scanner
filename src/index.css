@@ -90,6 +90,11 @@
   tr[data-alert-kind="risk"] > td:first-child {
     box-shadow: inset 3px 0 0 0 #fb7185;
   }
+  thead th button,
+  thead th a,
+  thead th [tabindex] {
+    scroll-margin-top: calc(var(--sticky-table-offset, 0px) + 12px);
+  }
   button, a, input, select, textarea {
     touch-action: manipulation;
   }
