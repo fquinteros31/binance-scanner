@@ -32,10 +32,11 @@ interface CoinDetailModalProps {
   timeframes?: BottomTimeframe[];
   coin: ProcessedCoin | null;
   explanation?: SelectionExplanationData | null;
+  onSimulate?: (snapshot: { symbol: string; price: number; at: number }) => void;
   onClose: () => void;
 }
 
-export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose, module = 'dips', timeframes = ['3m', '6m', '12m'], explanation = null }: CoinDetailModalProps) => {
+export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose, module = 'dips', timeframes = ['3m', '6m', '12m'], explanation = null, onSimulate }: CoinDetailModalProps) => {
   const [klineError, setKlineError] = useState('');
   const [costPercent, setCostPercent] = useState(0.2);
   const [activeTab, setActiveTab] = useState<'calculator' | 'chart' | 'analysis'>('calculator');
@@ -95,7 +96,8 @@ export const CoinDetailModal: React.FC<CoinDetailModalProps> = ({ coin, onClose,
       <Info className="h-4 w-4 shrink-0 text-amber-400" />
       <span>Ejecución manual directa en el libro oficial de Binance Spot.</span>
     </div>
-    <div className="flex w-full items-center gap-2 sm:w-auto">
+    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+      {onSimulate && <button type="button" disabled={!Number.isFinite(coin.lastPrice) || coin.lastPrice <= 0} onClick={() => { onClose(); onSimulate({ symbol: coin.symbol, price: coin.lastPrice, at: coin.priceUpdatedAt ?? Date.now() }); }} className="rounded-xl border border-cyan-600 px-4 py-2.5 text-xs font-semibold text-cyan-200 transition hover:border-cyan-400 disabled:opacity-50">Simular con este precio</button>}
       <a href={getBinanceTradeUrl(coin.baseAsset, coin.quoteAsset)} target="_blank" rel="noopener noreferrer" className="flex-1 rounded-xl bg-slate-800 px-4 py-2.5 text-center text-xs font-semibold text-slate-300 transition hover:bg-slate-700 sm:flex-none">Abrir en Binance Spot</a>
       <a id="btn-execute-binance-spot" href={getBinanceTradeUrl(coin.baseAsset, coin.quoteAsset)} target="_blank" rel="noopener noreferrer" className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 px-5 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:from-amber-400 hover:to-amber-300 sm:flex-none"><span>Abrir Orden en Binance</span><ExternalLink className="h-4 w-4" /></a>
     </div>

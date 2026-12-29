@@ -49,7 +49,7 @@ import { ScannerToolbar } from './components/ScannerToolbar';
 import { CoinDetailModal } from './components/CoinDetailModal';
 import { AlertSettingsModal } from './components/AlertSettingsModal';
 import { AlertHistoryDrawer } from './components/AlertHistoryDrawer';
-import { OrderSimulatorModal } from './components/OrderSimulatorModal';
+import { OrderSimulatorModal, type SimulatorSnapshot } from './components/OrderSimulatorModal';
 import { LargeCandlesModule } from './largeCandles/LargeCandlesModule';
 import { HistoricalReportsModule } from './historical/HistoricalReportsModule';
 import { OpenMarketsDashboard, type OpenMarketsAlertRequest, type OpenMarketsAlertResult } from './openMarkets/OpenMarketsDashboard';
@@ -133,7 +133,7 @@ export default function App() {
   const setView = (mode: 'table' | 'cards') => setViewByModule(previous => previous[activeModule] === mode ? previous : { ...previous, [activeModule]: mode });
   useEffect(() => { try { localStorage.setItem('binance_scanner_view', JSON.stringify(viewByModule)); } catch { /* almacenamiento opcional */ } }, [viewByModule]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false), [historyOpen, setHistoryOpen] = useState(false), [plannerOpen, setPlannerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false), [historyOpen, setHistoryOpen] = useState(false), [plannerOpen, setPlannerOpen] = useState(false), [simulatorSnapshot, setSimulatorSnapshot] = useState<SimulatorSnapshot | null>(null);
   const [search, setSearch] = useState(filter.searchQuery);
   const [hasLoadedScanner, setHasLoadedScanner] = useState(false);
   const [pins, setPins] = useState<string[]>(() => {
@@ -536,6 +536,9 @@ export default function App() {
   };
   const toggleMetric = (m: DropMetric) => setPump(p => ({ ...p, metrics: p.metrics.includes(m) ? p.metrics.length > 1 ? p.metrics.filter(x => x !== m) : p.metrics : [...p.metrics, m] }));
   const selectedCoin = [...displayed,...unusualDisplayed].find(c => c.symbol === selected) ?? market.coins.find(c => c.symbol === selected) ?? null;
+  const simulatorLiveCoin = simulatorSnapshot ? market.coins.find(c => c.symbol === simulatorSnapshot.symbol) : null;
+  const simulatorLiveQuote = simulatorLiveCoin && Number.isFinite(simulatorLiveCoin.lastPrice) && simulatorLiveCoin.lastPrice > 0 && isQuoteFresh(simulatorLiveCoin.priceUpdatedAt, market.now, FRESHNESS_MS.quoteAcrossModules)
+    ? { price: simulatorLiveCoin.lastPrice, at: simulatorLiveCoin.priceUpdatedAt ?? market.now } : null;
   const selectedWhy = useMemo<SelectionExplanationData | null>(() => {
     if (!selectedCoin) return null;
     const known = selection.reasons[selectedCoin.symbol] !== undefined;
@@ -579,7 +582,7 @@ export default function App() {
 
   return <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
     <a href="#resultados" className="skip-link">Saltar a resultados</a>
-    <AppHeader feedLabel={market.feedStatus?.label ?? 'Actualización REST cada 10 s'} live={market.feedStatus?.kind === 'live'} marketsActive={marketsActive} pairs={market.coins.length} lastValidAt={market.feedStatus?.lastValidMessageAt ?? market.feedStatus?.lastRestAt ?? market.feedStatus?.connectedAt} now={market.now} pauseLabel={rateLimit.blocked ? pauseLabel : undefined} rateLimited={rateLimit.blocked} sound={sound} historyCount={history.length} onToggleMute={() => setSound(s => { const muteAll = !s.muteAll; if (muteAll) { stopAlertSounds(); try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(0); } catch { /* vibración opcional */ } } return { ...s, muteAll }; })} onOpenSettings={() => setSettingsOpen(true)} onOpenHistory={() => setHistoryOpen(true)} onOpenPlanner={() => setPlannerOpen(true)} onPlayTest={() => playAlertSound(sound.tone, sound.volume)} />
+    <AppHeader feedLabel={market.feedStatus?.label ?? 'Actualización REST cada 10 s'} live={market.feedStatus?.kind === 'live'} marketsActive={marketsActive} pairs={market.coins.length} lastValidAt={market.feedStatus?.lastValidMessageAt ?? market.feedStatus?.lastRestAt ?? market.feedStatus?.connectedAt} now={market.now} pauseLabel={rateLimit.blocked ? pauseLabel : undefined} rateLimited={rateLimit.blocked} sound={sound} historyCount={history.length} onToggleMute={() => setSound(s => { const muteAll = !s.muteAll; if (muteAll) { stopAlertSounds(); try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(0); } catch { /* vibración opcional */ } } return { ...s, muteAll }; })} onOpenSettings={() => setSettingsOpen(true)} onOpenHistory={() => setHistoryOpen(true)} onOpenPlanner={() => { setSimulatorSnapshot(null); setPlannerOpen(true); }} onPlayTest={() => playAlertSound(sound.tone, sound.volume)} />
     <main className="min-w-0 px-3 sm:px-6 lg:px-8 py-5 space-y-4">
       <MarketOverview />
       <ModuleSelector destination={destination} lastScannerModule={lastScannerModule} onNavigate={navigate} count={matches.length} alarms={alarms} onToggleAlarm={toggleAlarm} />
@@ -664,9 +667,9 @@ export default function App() {
       </div>}
     </main>
     <StickyTableHeaders />
-    <CoinDetailModal module={activeModule} timeframes={bottom.timeframes} coin={selectedCoin} explanation={selectedWhy} onClose={() => setSelected(null)} />
+    <CoinDetailModal module={activeModule} timeframes={bottom.timeframes} coin={selectedCoin} explanation={selectedWhy} onSimulate={snapshot => { setSimulatorSnapshot(snapshot); setPlannerOpen(true); }} onClose={() => setSelected(null)} />
     <AlertSettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} soundConfig={sound} setSoundConfig={setSound} notificationConfig={notifications} setNotificationConfig={setNotifications} />
     <AlertHistoryDrawer isOpen={historyOpen} onClose={() => setHistoryOpen(false)} alerts={history} currentCoins={market.coins} onClearHistory={() => setHistory([])} onSelectCoin={c => setSelected(c.symbol)} />
-    <OrderSimulatorModal isOpen={plannerOpen} onClose={() => setPlannerOpen(false)} />
+    <OrderSimulatorModal isOpen={plannerOpen} onClose={() => setPlannerOpen(false)} snapshot={simulatorSnapshot} currentQuote={simulatorLiveQuote} />
   </div>;
 }

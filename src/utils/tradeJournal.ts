@@ -5,6 +5,21 @@ export type SignalRecord = {id:string;scope:string;symbol:string;kind:string;sco
 export type Position = {price:number;openedAt:number;fee:number;high:number;lastAt:number};
 const horizons=[5,15,30,60];
 export const netReturn=(entry:number,exit:number,fee:number)=>(exit*(1-fee/100)/(entry*(1+fee/100))-1)*100;
+export type JournalStats={records:number;samples:number;completeEpisodes:number;pendingEpisodes:number;interruptedEpisodes:number;positiveSamples:number;negativeSamples:number;observedFrom?:number;observedTo?:number};
+export function journalStats(records:SignalRecord[]):JournalStats{
+  let samples=0,completeEpisodes=0,pendingEpisodes=0,interruptedEpisodes=0,positiveSamples=0,negativeSamples=0,observedFrom=Infinity,observedTo=-Infinity;
+  for(const record of records){
+    observedFrom=Math.min(observedFrom,record.at);observedTo=Math.max(observedTo,record.lastAt||record.at);
+    const netValues=horizons.map(month=>record.outcomes?.[month]?.net).filter((value):value is number=>typeof value==='number'&&Number.isFinite(value));
+    const missing=horizons.some(month=>!record.outcomes?.[month]);
+    const incomplete=horizons.some(month=>record.outcomes?.[month]&&record.outcomes[month].net===undefined);
+    if(record.gap||incomplete)interruptedEpisodes++;
+    else if(missing)pendingEpisodes++;
+    else completeEpisodes++;
+    if(!record.gap){samples+=netValues.length;positiveSamples+=netValues.filter(value=>value>0).length;negativeSamples+=netValues.filter(value=>value<0).length;}
+  }
+  return {records:records.length,samples,completeEpisodes,pendingEpisodes,interruptedEpisodes,positiveSamples,negativeSamples,observedFrom:observedFrom===Infinity?undefined:observedFrom,observedTo:observedTo===-Infinity?undefined:observedTo};
+}
 export class TradeJournal {
   episodes=new Map<string,Episode>(); records:SignalRecord[]=[]; positions:Record<string,Position>={}; fee=.1;
   listeners=new Set<()=>void>(); version=0; private savedAt=0;
@@ -21,6 +36,8 @@ export class TradeJournal {
   save=()=>{try{this.storage?.setItem('scanner_trade_journal_v1',JSON.stringify({records:this.records,positions:this.positions,fee:this.fee,episodes:[...this.episodes]}));}catch{}};
   private publish(now:number){this.version++;for(const fn of this.listeners)fn();if(now-this.savedAt>=10000){this.save();this.savedAt=now;}}
   setFee(fee:number){if(Number.isFinite(fee)&&fee>=0&&fee<=2){this.fee=fee;this.save();this.publish(Date.now());}}
+  stats(){return journalStats(this.records);}
+  clearHistory(){this.records=[];this.save();this.publish(Date.now());}
   setPosition(symbol:string,price:number|undefined,now:number,current?:number){
     if(price===undefined)delete this.positions[symbol];
     else if(Number.isFinite(price)&&price>0)this.positions[symbol]={price,openedAt:now,fee:this.fee,high:current&&Number.isFinite(current)&&current>0?current:0,lastAt:now};
